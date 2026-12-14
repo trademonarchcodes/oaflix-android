@@ -1138,10 +1138,7 @@ private fun AppSettingsScreen() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("oaflix_viewer_settings", android.content.Context.MODE_PRIVATE) }
     var videoQuality by remember { mutableStateOf(prefs.getString("video_quality", "Auto") ?: "Auto") }
-    var downloadQuality by remember { mutableStateOf(prefs.getString("download_quality", "Standard") ?: "Standard") }
-    var autoplay by remember { mutableStateOf(prefs.getBoolean("autoplay", true)) }
     var wifiOnly by remember { mutableStateOf(prefs.getBoolean("wifi_only", true)) }
-    var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
     Column(Modifier.fillMaxSize().padding(18.dp)) {
         Text("App Settings", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
         Text("Your viewing and download preferences", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
@@ -1149,22 +1146,21 @@ private fun AppSettingsScreen() {
         SettingChoice("Video quality", videoQuality, listOf("Auto", "Data Saver", "Standard", "High")) {
             videoQuality = it; prefs.edit().putString("video_quality", it).apply()
         }
-        SettingToggle("Autoplay next title", "Play the next available episode when supported.", autoplay) {
-            autoplay = it; prefs.edit().putBoolean("autoplay", it).apply()
-        }
-        Text("DOWNLOADS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 20.dp))
-        SettingChoice("Download quality", downloadQuality, listOf("Standard", "High")) {
-            downloadQuality = it; prefs.edit().putString("download_quality", it).apply()
-        }
+        Text("Autoplay will be available when episodic titles are supported in the OAFLIX catalogue.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+        Text("DOWNLOADS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 22.dp))
         SettingToggle("Wi-Fi only", "Prevent downloads over mobile data.", wifiOnly) {
             wifiOnly = it; prefs.edit().putBoolean("wifi_only", it).apply()
         }
-        Text("NOTIFICATIONS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 20.dp))
-        SettingToggle("App notifications", "Allow OAFLIX notification preferences.", notifications) {
-            notifications = it; prefs.edit().putBoolean("notifications", it).apply()
-        }
-        Text("Storage management", color = White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 22.dp))
-        Text("Manage individual offline titles from the Downloads tab. Downloads expire seven days after completion.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+        Text("Download quality follows the video source supplied for each title.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+        Text("NOTIFICATIONS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 22.dp))
+        Text("Control OAFLIX notifications in your Android system settings.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp, bottom = 8.dp))
+        OutlinedButton(onClick = {
+            val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+            context.startActivity(intent)
+        }, modifier = Modifier.fillMaxWidth()) { Text("MANAGE NOTIFICATIONS") }
+        Text("STORAGE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 22.dp))
+        Text("Manage individual offline titles from the Downloads tab. Downloads expire seven days after completion.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
         Text("Preferences are saved on this device.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 20.dp))
     }
 }
