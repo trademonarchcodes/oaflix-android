@@ -214,7 +214,7 @@ class MainActivity : ComponentActivity() {
                         if (viewerNotifications.none { it.id == id }) {
                             viewerNotifications.add(0, ViewerNotification(
                                 id, "OAFLIX $version is available",
-                                "A new version of OAFLIX is ready. Open App Updates to download and install it.",
+                                "A new version of OAFLIX is ready. Tap here to view the update and install it.",
                                 System.currentTimeMillis()
                             ))
                             persistViewerNotifications()
@@ -1418,7 +1418,7 @@ private fun AppSettingsScreen(onNotifications: () -> Unit) {
 }
 
 @Composable
-private fun NotificationInboxScreen(notifications: List<ViewerNotification>, onRead: (String) -> Unit, onMarkAllRead: () -> Unit) {
+private fun NotificationInboxScreen(notifications: List<ViewerNotification>, onRead: (String) -> Unit, onOpenUpdate: (String) -> Unit, onMarkAllRead: () -> Unit) {
     val unread = notifications.count { !it.read }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 20.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1438,13 +1438,13 @@ private fun NotificationInboxScreen(notifications: List<ViewerNotification>, onR
         } else {
             LazyColumn(contentPadding = PaddingValues(top = 18.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(notifications, key = { it.id }) { item ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (item.read) Panel else Color(0xFF2A171A)).clickable { onRead(item.id) }.padding(15.dp), verticalAlignment = Alignment.Top) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (item.read) Panel else Color(0xFF2A171A)).clickable { if (item.id.startsWith("app-update-")) onOpenUpdate(item.id) else onRead(item.id) }.padding(15.dp), verticalAlignment = Alignment.Top) {
                         Box(Modifier.padding(top = 4.dp).size(9.dp).clip(RoundedCornerShape(50)).background(if (item.read) Color.Transparent else Accent))
                         Column(Modifier.weight(1f).padding(start = 11.dp)) {
                             Text(item.title, color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             Text(item.message, color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
                             Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(item.createdAt)), color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp))
-                            if (!item.read) TextButton(onClick = { onRead(item.id) }, contentPadding = PaddingValues(0.dp)) { Text("MARK AS READ", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                            if (item.id.startsWith("app-update-")) Text("VIEW UPDATE  →", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp)) else if (!item.read) TextButton(onClick = { onRead(item.id) }, contentPadding = PaddingValues(0.dp)) { Text("MARK AS READ", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
                         }
                     }
                 }
@@ -1509,23 +1509,65 @@ private fun SettingToggle(title: String, description: String, checked: Boolean, 
 @Composable
 private fun HelpSupportScreen() {
     val context = LocalContext.current
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Help & Support", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
-        Text("We're here to help with your OAFLIX experience.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp, bottom = 22.dp))
-        Text("CONTACT OAFLIX", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        SupportAction("Email", "oaflixofficial@gmail.com") {
-            context.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, Uri.parse("mailto:oaflixofficial@gmail.com")))
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 18.dp),
+        contentPadding = PaddingValues(top = 18.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF351014), Color(0xFF191919), Panel)))
+                .padding(20.dp)) {
+                Text("OAFLIX CARE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                Text("We're here for you.", color = White, fontSize = 27.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 9.dp))
+                Text("Need a hand with your account, playback or downloads? Reach our support team using any channel below.",
+                    color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp))
+            }
         }
-        SupportAction("WhatsApp", "+234 913 542 4851") {
-            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://wa.me/2349135424851")))
+        item { Text("GET IN TOUCH", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp)) }
+        item {
+            SupportAction("✉", "Email support", "oaflixofficial@gmail.com", "SEND EMAIL") {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, Uri.parse("mailto:oaflixofficial@gmail.com")))
+            }
         }
-        SupportAction("X", "@watchOAFLIX") {
-            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://x.com/watchOAFLIX")))
+        item {
+            SupportAction("◉", "WhatsApp support", "+234 913 542 4851", "CHAT NOW") {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://wa.me/2349135424851")))
+            }
         }
-        Text("QUICK HELP", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
-        listOf("Can't sign in? Use Forgot password on the sign-in screen.", "Playback issue? Check your connection and try again.", "Download issue? Check available storage and your Wi-Fi setting.", "Account issue? Contact support using one of the channels above.").forEach {
-            Text("•  $it", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 7.dp))
+        item {
+            SupportAction("𝕏", "Follow OAFLIX", "@watchOAFLIX", "OPEN X") {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://x.com/watchOAFLIX")))
+            }
         }
+        item { Text("QUICK HELP", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp)) }
+        items(listOf(
+            "SIGNING IN" to "Use Forgot password on the sign-in screen if you can't access your account.",
+            "VIDEO PLAYBACK" to "Check your internet connection, then close and reopen the title.",
+            "OFFLINE DOWNLOADS" to "Check available device storage and your Wi-Fi-only setting.",
+            "ACCOUNT QUESTIONS" to "Contact our support team through email or WhatsApp above."
+        )) { entry ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).padding(15.dp)) {
+                Text(entry.first, color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
+                Text(entry.second, color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
+            }
+        }
+        item { Text("OAFLIX SUPPORT  •  DEVELOPED BY DEVLYON", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) }
+    }
+}
+
+@Composable
+private fun SupportAction(icon: String, title: String, detail: String, action: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Panel)
+        .clickable(onClick = onClick).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFF351014)), contentAlignment = Alignment.Center) {
+            Text(icon, color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.weight(1f).padding(start = 13.dp)) {
+            Text(title, color = White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(detail, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+        }
+        Text("$action  ›", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 
