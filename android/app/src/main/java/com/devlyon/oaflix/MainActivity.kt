@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
             var notice by remember { mutableStateOf("") }
             var movies by remember { mutableStateOf<List<Movie>>(emptyList()) }
             var likedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var viewedIds by remember { mutableStateOf<List<String>>(emptyList()) }
             var watchPositions by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
             var offlineEntries by remember { mutableStateOf<List<OfflineEntry>>(emptyList()) }
             var offlineUris by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
@@ -83,6 +84,10 @@ class MainActivity : ComponentActivity() {
                 checkingUpdate = false
             } }
             DisposableEffect(Unit) { updater.register(); onDispose { updater.unregister() } }
+
+            LaunchedEffect(selected?.id) {
+                selected?.id?.let { id -> withContext(Dispatchers.IO) { runCatching { api.recordMovieView(id) } } }
+            }
 
             LaunchedEffect(selectedTab) {
                 if (selectedTab == "Downloads" && signedIn) {
@@ -108,6 +113,7 @@ class MainActivity : ComponentActivity() {
                         movies = loaded.first
                         likedIds = loaded.second
                         watchPositions = loaded.third
+                        viewedIds = withContext(Dispatchers.IO) { api.viewedMovieIds() }
                         offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
                         offlineUris = offlineEntries.filter { it.status == "Ready" }
                             .mapNotNull { entry -> offlineManager.localUri(entry.movie.id)?.let { entry.movie.id to it } }.toMap()
@@ -263,7 +269,17 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
                                         )
-                                        "Profile" -> ProfileScreen({ selectedTab = "App Updates" }, { api.signOut(); signedIn = false })
+                                        "Profile" -> ProfileScreen(
+                                            { selectedTab = "App Updates" },
+                                            { selectedTab = "History" },
+                                            { api.signOut(); signedIn = false }
+                                        )
+                                        "History" -> MovieCollectionScreen(
+                                            "Watch history",
+                                            viewedIds.mapNotNull { id -> movies.firstOrNull { it.id == id } },
+                                            { selected = it },
+                                            emptyText = "Movies you open will appear here."
+                                        )
                                         "App Updates" -> UpdatesScreen(updateMessage, checkingUpdate, {
                                             checkingUpdate = true
                                             updateMessage = "Checking the official OAFLIX release…"
@@ -558,10 +574,11 @@ private fun DownloadsScreen(
 }
 
 @Composable
-private fun ProfileScreen(onUpdates: () -> Unit, onSignOut: () -> Unit) {
+private fun ProfileScreen(onUpdates: () -> Unit, onHistory: () -> Unit, onSignOut: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("Your account", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
         Text("Manage your OAFLIX experience.", color = Muted, modifier = Modifier.padding(top = 5.dp, bottom = 20.dp))
+        ProfileAction("Watch history", "Find movies you have recently opened", "◷", onHistory)
         ProfileAction("App Updates", "Check for the latest OAFLIX version", "↻", onUpdates)
         ProfileAction("Sign out", "Sign out of this device", "⇥", onSignOut)
     }
