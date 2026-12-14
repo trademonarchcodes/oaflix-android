@@ -16,7 +16,7 @@ android {
         versionName = "1.0.0"
         buildConfigField("String", "SUPABASE_URL", "\"https://ucmjkynbsuwvaqtfzrcq.supabase.co\"")
         buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_M-YFR6WlHVbmPQiq6GY3Yg_-6ec8GOP\"")
-        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"https://api.github.com/repos/trademonarchcodes/oaflix/releases/latest\"")
+        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"https://api.github.com/repos/trademonarchcodes/oaflix-android/releases/latest\"")
     }
 
     buildFeatures { compose = true; buildConfig = true }
