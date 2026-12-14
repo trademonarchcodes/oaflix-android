@@ -153,6 +153,7 @@ class MainActivity : ComponentActivity() {
             var viewedDates by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
             var password by remember { mutableStateOf("") }
             var signedIn by remember { mutableStateOf(api.hasSession()) }
+            var showLaunchIntro by remember { mutableStateOf(true) }
             var showLoginReveal by remember { mutableStateOf(false) }
             var creatingAccount by remember { mutableStateOf(false) }
             var busy by remember { mutableStateOf(false) }
@@ -222,6 +223,12 @@ class MainActivity : ComponentActivity() {
                 }
             } }
             DisposableEffect(Unit) { updater.register(); onDispose { updater.unregister() } }
+
+            // Play the cinematic OAFLIX reveal on every cold app launch, regardless of auth state.
+            LaunchedEffect(Unit) {
+                delay(3500)
+                showLaunchIntro = false
+            }
 
             LaunchedEffect(showLoginReveal) {
                 if (showLoginReveal) {
@@ -382,7 +389,9 @@ class MainActivity : ComponentActivity() {
                 onBackground = White, onSurface = White
             )) {
                 Surface(Modifier.fillMaxSize(), color = Ink) {
-                    if (!signedIn) {
+                    if (showLaunchIntro) {
+                        LoginRevealScreen()
+                    } else if (!signedIn) {
                         AuthScreen(
                             email = email, onEmail = { email = it },
                             password = password, onPassword = { password = it },
@@ -915,18 +924,18 @@ private fun HomeScreen(
         } else {
             item {
                 Box(
-                    Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 8.dp)
-                        .height(330.dp).clip(RoundedCornerShape(18.dp))
-                        .background(Brush.verticalGradient(listOf(Color(0xFF241014), Color(0xFF151014), Panel))),
+                    Modifier.fillMaxWidth().height(330.dp).background(Color.Black),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(
                                 modifier = Modifier.fillMaxSize(),
-                                color = Accent, trackColor = Color(0xFF503238), strokeWidth = 3.dp
+                                color = Accent,
+                                trackColor = Color(0xFF292929),
+                                strokeWidth = 7.dp
                             )
-                            Text("O", color = White, fontSize = 25.sp, fontWeight = FontWeight.Black)
+                            Text("O", color = Accent, fontSize = 31.sp, fontWeight = FontWeight.Black)
                         }
                         Text("PREPARING YOUR CINEMA", color = White, fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp,
