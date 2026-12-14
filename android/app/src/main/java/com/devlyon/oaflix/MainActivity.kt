@@ -151,26 +151,31 @@ class MainActivity : ComponentActivity() {
                     playWhenReady = true
                 }
             }
-            LaunchedEffect(player, selected?.id) {
+            LaunchedEffect(player, selected?.id, playingTrailer) {
                 val id = selected?.id
-                val resumeAt = id?.let { watchPositions[it] } ?: 0L
-                if (resumeAt > 0L) player?.seekTo(resumeAt)
-                while (player != null && id != null) {
-                    delay(15_000)
-                    if (player.isPlaying) {
-                        val position = player.currentPosition
-                        val duration = player.duration.coerceAtLeast(0L)
-                        withContext(Dispatchers.IO) { runCatching { api.saveWatchProgress(id, position, duration) } }
-                        watchPositions = if (duration > 0 && position >= duration - 30_000L)
-                            watchPositions - id else watchPositions + (id to position)
+                // Trailer playback must never seek to or overwrite the feature's resume position.
+                if (!playingTrailer && player != null && id != null) {
+                    val resumeAt = watchPositions[id] ?: 0L
+                    if (resumeAt > 0L) player.seekTo(resumeAt)
+                    while (player != null && id == selected?.id && !playingTrailer) {
+                        delay(15_000)
+                        if (player.isPlaying) {
+                            val position = player.currentPosition
+                            val duration = player.duration.coerceAtLeast(0L)
+                            withContext(Dispatchers.IO) { runCatching { api.saveWatchProgress(id, position, duration) } }
+                            watchPositions = if (duration > 0 && position >= duration - 30_000L)
+                                watchPositions - id else watchPositions + (id to position)
+                        }
                     }
                 }
             }
-            DisposableEffect(player, selected?.id) {
+            DisposableEffect(player, selected?.id, playingTrailer) {
                 val activeId = selected?.id
+                val isFeaturePlayback = !playingTrailer
                 onDispose {
-                    val position = player?.currentPosition ?: 0L
-                    val duration = player?.duration?.coerceAtLeast(0L) ?: 0L
+                    // Persist only feature-film progress, never trailer timestamps.
+                    val position = if (isFeaturePlayback) player?.currentPosition ?: 0L else 0L
+                    val duration = if (isFeaturePlayback) player?.duration?.coerceAtLeast(0L) ?: 0L else 0L
                     if (activeId != null && position > 0L) {
                         lifecycleScope.launch {
                             withContext(Dispatchers.IO) { runCatching { api.saveWatchProgress(activeId, position, duration) } }
@@ -502,6 +507,12 @@ private fun HomeScreen(
         if (continueWatching.isNotEmpty()) {
             item { HomeSectionHeading("PICK UP WHERE YOU LEFT OFF", "Continue watching") }
             item { MovieRail(continueWatching, onMovie) }
+        }
+        // OaflixApi returns the catalogue newest-first (created_at DESC).
+        val recentlyAdded = movies.filter { it.id != hero?.id }.take(12)
+        if (recentlyAdded.isNotEmpty()) {
+            item { HomeSectionHeading("FRESH TO OAFLIX", "Recently added") }
+            item { MovieRail(recentlyAdded, onMovie) }
         }
         val featured = movies.filter { it.featured && it.id != hero?.id }
         if (featured.isNotEmpty()) {
