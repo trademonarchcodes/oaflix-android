@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -277,7 +278,15 @@ class MainActivity : ComponentActivity() {
                                     when (selectedTab) {
                                         "Home" -> HomeScreen(
                                             movies, movies.filter { it.id in watchPositions.keys }, watchPositions,
-                                            movies.filter { it.id in likedIds }, busy, error, { selected = it }, { selectedTab = "Discover" }
+                                            movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie ->
+                                                val next = movie.id !in likedIds
+                                                lifecycleScope.launch {
+                                                    try {
+                                                        withContext(Dispatchers.IO) { api.setMovieLiked(movie.id, next) }
+                                                        likedIds = if (next) likedIds + movie.id else likedIds - movie.id
+                                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not update My List." }
+                                                }
+                                            }, { selectedTab = "Discover" }
                                         )
                                         "Discover" -> DiscoverScreen(movies, query, { query = it }, { selected = it }, {
                                              lifecycleScope.launch {
@@ -336,7 +345,15 @@ class MainActivity : ComponentActivity() {
                                             "Important OAFLIX account and app updates will appear here.",
                                             "♧"
                                         )
-                                        else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { selectedTab = "Discover" })
+                                        else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie ->
+                                            val next = movie.id !in likedIds
+                                            lifecycleScope.launch {
+                                                try {
+                                                    withContext(Dispatchers.IO) { api.setMovieLiked(movie.id, next) }
+                                                    likedIds = if (next) likedIds + movie.id else likedIds - movie.id
+                                                } catch (e: Exception) { featureMessage = e.message ?: "Could not update My List." }
+                                            }
+                                        }, { selectedTab = "Discover" })
                                     }
                                     }
                                     if (!wide) {
@@ -395,7 +412,7 @@ private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: (
         Text("↓", color = White, fontSize = 26.sp, modifier = Modifier
             .clip(RoundedCornerShape(50)).clickable(onClick = onDownloads).padding(horizontal = 10.dp, vertical = 5.dp))
         Box {
-            Text("♧", color = White, fontSize = 25.sp, modifier = Modifier
+            Text("◉", color = White, fontSize = 25.sp, modifier = Modifier
                 .clip(RoundedCornerShape(50)).clickable(onClick = onNotifications).padding(start = 8.dp, end = 3.dp, top = 5.dp, bottom = 5.dp))
             Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(RoundedCornerShape(50)).background(Accent))
         }
@@ -460,7 +477,8 @@ private fun Sidebar(selected: String, onSelect: (String) -> Unit) {
 @Composable
 private fun HomeScreen(
     movies: List<Movie>, continueWatching: List<Movie>, positions: Map<String, Long>,
-    likedMovies: List<Movie>, busy: Boolean, error: String, onMovie: (Movie) -> Unit, onDiscover: () -> Unit
+    likedMovies: List<Movie>, busy: Boolean, error: String, onMovie: (Movie) -> Unit,
+    onToggleLike: (Movie) -> Unit, onDiscover: () -> Unit
 ) {
     val hero = movies.firstOrNull { it.featured } ?: movies.firstOrNull()
     LazyColumn(
@@ -511,12 +529,12 @@ private fun HomeScreen(
                                 Text("▶  Play Movie", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
                             OutlinedButton(
-                                onClick = { onMovie(hero) }, modifier = Modifier.weight(1f).height(49.dp),
+                                onClick = { onToggleLike(hero) }, modifier = Modifier.weight(1f).height(49.dp),
                                 shape = RoundedCornerShape(5.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xB32C2C2C), contentColor = White),
                                 border = null
                             ) {
-                                Text("＋  My List", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(if (hero.id in likedMovies.map { it.id }) "✓  My List" else "＋  My List", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             }
                         }
                     }
@@ -826,6 +844,7 @@ private fun DownloadsScreen(
 
 @Composable
 private fun ProfileScreen(onUpdates: () -> Unit, onHistory: () -> Unit, onSignOut: () -> Unit) {
+    val context = LocalContext.current
     LazyColumn(
         Modifier.fillMaxSize().background(Ink),
         contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 8.dp, bottom = 24.dp),
@@ -835,8 +854,8 @@ private fun ProfileScreen(onUpdates: () -> Unit, onHistory: () -> Unit, onSignOu
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 28.dp, bottomEnd = 28.dp))
                 .background(Color(0xFF242424)).padding(horizontal = 18.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.width(112.dp).height(112.dp).clip(RoundedCornerShape(25.dp))
-                    .background(Color(0xFF07566B)), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(112.dp).clip(RoundedCornerShape(25.dp)).background(Color(0xFF07566B)),
+                    contentAlignment = Alignment.Center) {
                     Text("☺", color = White, fontSize = 66.sp, fontWeight = FontWeight.Light)
                 }
                 Text("OAFLIX Viewer", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
@@ -846,33 +865,28 @@ private fun ProfileScreen(onUpdates: () -> Unit, onHistory: () -> Unit, onSignOu
             }
         }
         item {
-            Text("PROFILES", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+            Text("YOUR PROFILE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                 letterSpacing = 1.4.sp, modifier = Modifier.padding(start = 3.dp, top = 9.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                listOf(Color(0xFF07566B), Color(0xFF0876D9), Color(0xFFE2B000), Color(0xFFE50914)).forEachIndexed { index, color ->
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(13.dp)).background(color),
-                            contentAlignment = Alignment.Center) {
-                            Text(if (index == 0) "☺" else "●", color = White, fontSize = 25.sp)
-                        }
-                        Text(if (index == 0) "You" else "Add", color = White, fontSize = 11.sp,
-                            modifier = Modifier.padding(top = 5.dp))
-                    }
+            Row(Modifier.fillMaxWidth().padding(top = 9.dp).clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF242424)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(11.dp)).background(Color(0xFF07566B)),
+                    contentAlignment = Alignment.Center) { Text("☺", color = White, fontSize = 30.sp) }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text("Viewer profile", color = White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Personal account", color = Muted, fontSize = 11.sp)
                 }
             }
         }
-        item {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("Manage Profiles", color = White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(30.dp)).background(Color(0xFF303030))
-                        .clickable { }.padding(horizontal = 24.dp, vertical = 12.dp))
-            }
-        }
-        item { Spacer(Modifier.height(8.dp)) }
+        item { Spacer(Modifier.height(5.dp)) }
         item { ProfileAction("App Settings", "Updates and app information", "⚙", onUpdates) }
-        item { ProfileAction("Watch History", "Continue where you left off", "◷", onHistory) }
+        item { ProfileAction("Watch History", "Find titles you've recently opened", "◷", onHistory) }
         item { ProfileAction("Help", "Contact oaflixofficial@gmail.com", "?", {
-            // The profile keeps support details visible without assuming an external account integration.
+            runCatching {
+                context.startActivity(android.content.Intent(
+                    android.content.Intent.ACTION_SENDTO,
+                    Uri.parse("mailto:oaflixofficial@gmail.com")
+                ))
+            }
         }) }
         item { ProfileAction("Sign Out", "Sign out of this device", "↗", onSignOut) }
         item {
