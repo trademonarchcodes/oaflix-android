@@ -69,6 +69,39 @@ private val Cyan = Color(0xFFFF3B45)
 private val Muted = Color(0xFF9CA7BB)
 private val White = Color(0xFFF8F9FC)
 
+data class ViewerNotification(
+    val id: String,
+    val title: String,
+    val message: String,
+    val createdAt: Long,
+    val read: Boolean = false
+)
+
+private fun loadViewerNotifications(context: android.content.Context): List<ViewerNotification> {
+    val raw = context.getSharedPreferences("oaflix_viewer_notifications", android.content.Context.MODE_PRIVATE)
+        .getString("items", "[]") ?: "[]"
+    return runCatching {
+        val array = org.json.JSONArray(raw)
+        (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            ViewerNotification(item.optString("id"), item.optString("title"), item.optString("message"),
+                item.optLong("createdAt"), item.optBoolean("read", false)).takeIf { it.id.isNotBlank() }
+        }
+    }.getOrDefault(emptyList())
+}
+
+private fun saveViewerNotifications(context: android.content.Context, items: List<ViewerNotification>) {
+    val array = org.json.JSONArray()
+    items.forEach { item ->
+        array.put(org.json.JSONObject().apply {
+            put("id", item.id); put("title", item.title); put("message", item.message)
+            put("createdAt", item.createdAt); put("read", item.read)
+        })
+    }
+    context.getSharedPreferences("oaflix_viewer_notifications", android.content.Context.MODE_PRIVATE)
+        .edit().putString("items", array.toString()).apply()
+}
+
 data class Movie(
     val id: String, val title: String, val synopsis: String?, val poster: String?, val video: String?,
     val backdrop: String? = null, val genres: List<String> = emptyList(),
@@ -158,9 +191,34 @@ class MainActivity : ComponentActivity() {
             BackHandler(enabled = selected != null || selectedTab != "Home") { goBack() }
             var updateMessage by remember { mutableStateOf("Check for the latest official OAFLIX release.") }
             var updateState by remember { mutableStateOf(UpdateState.IDLE) }
+            val viewerNotifications = remember {
+                mutableStateListOf<ViewerNotification>().apply { addAll(loadViewerNotifications(this@MainActivity)) }
+            }
+            fun persistViewerNotifications() = saveViewerNotifications(this@MainActivity, viewerNotifications)
+            fun markViewerNotificationRead(id: String) {
+                val index = viewerNotifications.indexOfFirst { it.id == id }
+                if (index >= 0 && !viewerNotifications[index].read) {
+                    viewerNotifications[index] = viewerNotifications[index].copy(read = true)
+                    persistViewerNotifications()
+                }
+            }
             val updater = remember { UpdateManager(this@MainActivity) { message, state ->
                 updateMessage = message
                 updateState = state
+                if (state == UpdateState.AVAILABLE) {
+                    val version = Regex("""OAFLIX\\s+([0-9]+(?:\\.[0-9]+)*)""").find(message)?.groupValues?.getOrNull(1)
+                    if (!version.isNullOrBlank()) {
+                        val id = "app-update-$version"
+                        if (viewerNotifications.none { it.id == id }) {
+                            viewerNotifications.add(0, ViewerNotification(
+                                id, "OAFLIX $version is available",
+                                "A new version of OAFLIX is ready. Open App Updates to download and install it.",
+                                System.currentTimeMillis()
+                            ))
+                            persistViewerNotifications()
+                        }
+                    }
+                }
             } }
             DisposableEffect(Unit) { updater.register(); onDispose { updater.unregister() } }
 
@@ -404,6 +462,7 @@ class MainActivity : ComponentActivity() {
                                         title = if (selectedTab == "Profile") "My OAFLIX" else selectedTab,
                                         onDownloads = { navigateTo("Downloads") },
                                         onNotifications = { navigateTo("Notification Inbox") },
+                                        unreadNotifications = viewerNotifications.count { !it.read },
                                         onBack = if (selectedTab in listOf("Account", "History", "App Updates", "App Settings", "Help", "Notification Inbox", "Notification Preferences", "Edit Profile")) ({ goBack() }) else null
                                     )
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -565,7 +624,16 @@ class MainActivity : ComponentActivity() {
                                                 else -> Unit
                                             }
                                         })
-                                        "Notification Inbox" -> NotificationInboxScreen()
+                                        "Notification Inbox" -> NotificationInboxScreen(
+                                            notifications = viewerNotifications,
+                                            onRead = ::markViewerNotificationRead,
+                                            onMarkAllRead = {
+                                                viewerNotifications.indices.forEach { index ->
+                                                    viewerNotifications[index] = viewerNotifications[index].copy(read = true)
+                                                }
+                                                persistViewerNotifications()
+                                            }
+                                        )
                                         "Notification Preferences" -> NotificationSettingsScreen()
                                         else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie ->
                                             val next = movie.id !in likedIds
@@ -639,7 +707,7 @@ private fun AuthScreen(
 }
 
 @Composable
-private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: () -> Unit, onBack: (() -> Unit)? = null) {
+private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: () -> Unit, unreadNotifications: Int = 0, onBack: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().background(Ink).padding(start = 18.dp, end = 18.dp, top = 13.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -653,7 +721,14 @@ private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: (
         Text(title, color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f), maxLines = 1)
         IconButton(onClick = onDownloads) { Icon(Icons.Filled.Download, contentDescription = "Downloads", tint = White) }
-        IconButton(onClick = onNotifications) { Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = White) }
+        IconButton(onClick = onNotifications) {
+            Box {
+                Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = White)
+                if (unreadNotifications > 0) {
+                    Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(RoundedCornerShape(50)).background(Accent))
+                }
+            }
+        }
     }
 }
 
@@ -1289,32 +1364,38 @@ private fun AppSettingsScreen(onNotifications: () -> Unit) {
 }
 
 @Composable
-private fun NotificationInboxScreen() {
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            Icons.Filled.Notifications,
-            contentDescription = null,
-            tint = Accent,
-            modifier = Modifier.size(58.dp)
-        )
-        Text(
-            "You're all caught up",
-            color = White,
-            fontSize = 23.sp,
-            fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.padding(top = 18.dp)
-        )
-        Text(
-            "New OAFLIX announcements and account notifications will appear here when they're available.",
-            color = Muted,
-            fontSize = 13.sp,
-            lineHeight = 20.sp,
-            modifier = Modifier.padding(top = 8.dp)
-        )
+private fun NotificationInboxScreen(notifications: List<ViewerNotification>, onRead: (String) -> Unit, onMarkAllRead: () -> Unit) {
+    val unread = notifications.count { !it.read }
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 20.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Notifications", color = White, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+                val summary = if (unread == 0) "You're all caught up." else unread.toString() + " unread notification" + if (unread == 1) "" else "s"
+                Text(summary, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+            if (unread > 0) TextButton(onClick = onMarkAllRead) { Text("MARK ALL READ", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+        }
+        if (notifications.isEmpty()) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(Icons.Filled.Notifications, contentDescription = null, tint = Accent, modifier = Modifier.size(58.dp))
+                Text("You're all caught up", color = White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 18.dp))
+                Text("New OAFLIX announcements and account notifications will appear here when they're available.", color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(top = 18.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(notifications, key = { it.id }) { item ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (item.read) Panel else Color(0xFF2A171A)).clickable { onRead(item.id) }.padding(15.dp), verticalAlignment = Alignment.Top) {
+                        Box(Modifier.padding(top = 4.dp).size(9.dp).clip(RoundedCornerShape(50)).background(if (item.read) Color.Transparent else Accent))
+                        Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                            Text(item.title, color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(item.message, color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
+                            Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(item.createdAt)), color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp))
+                            if (!item.read) TextButton(onClick = { onRead(item.id) }, contentPadding = PaddingValues(0.dp)) { Text("MARK AS READ", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
