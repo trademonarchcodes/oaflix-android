@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.Environment
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -43,9 +44,9 @@ class UpdateManager(private val context: Context, private val onMessage: (String
                 if (apk == null || url.isNullOrBlank()) {
                     message("You're on OAFLIX ${BuildConfig.VERSION_NAME}. No installable update is published yet.")
                 } else if (compareVersions(tag, BuildConfig.VERSION_NAME) <= 0) {
-                    onMessage("You're using the latest OAFLIX version.")
+                    message("You're using the latest OAFLIX version.")
                 } else {
-                    onMessage("OAFLIX $tag is available. Downloading update…")
+                    message("OAFLIX $tag is available. Downloading update…")
                     val req = DownloadManager.Request(Uri.parse(url))
                         .setTitle("OAFLIX update")
                         .setDescription("Downloading OAFLIX $tag")
@@ -55,7 +56,7 @@ class UpdateManager(private val context: Context, private val onMessage: (String
                     queuedId = downloads.enqueue(req)
                 }
             } catch (e: Exception) {
-                onMessage(e.message ?: "Update check failed. Please try again.")
+                message(e.message ?: "Update check failed. Please try again.")
             }
         }.start()
     }
@@ -66,16 +67,16 @@ class UpdateManager(private val context: Context, private val onMessage: (String
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != queuedId) return
                 val uri = downloads.getUriForDownloadedFile(queuedId) ?: run {
-                    onMessage("The update download failed. Please retry.")
+                    message("The update download failed. Please retry.")
                     return
                 }
-                if (!context.packageManager.canRequestPackageInstalls()) {
-                    onMessage("Allow OAFLIX to install updates, then tap Check for updates again.")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+                    message("Allow OAFLIX to install updates, then tap Check for updates again.")
                     context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     return
                 }
-                onMessage("Update downloaded. Opening Android installer…")
+                message("Update downloaded. Opening Android installer…")
                 val install = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 context.startActivity(install)
