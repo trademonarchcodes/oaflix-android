@@ -214,7 +214,7 @@ class MainActivity : ComponentActivity() {
                         if (viewerNotifications.none { it.id == id }) {
                             viewerNotifications.add(0, ViewerNotification(
                                 id, "OAFLIX $version is available",
-                                "A new version of OAFLIX is ready. Open App Updates to download and install it.",
+                                "A new version of OAFLIX is ready. Tap here to view the update and install it.",
                                 System.currentTimeMillis()
                             ))
                             persistViewerNotifications()
@@ -1418,7 +1418,7 @@ private fun AppSettingsScreen(onNotifications: () -> Unit) {
 }
 
 @Composable
-private fun NotificationInboxScreen(notifications: List<ViewerNotification>, onRead: (String) -> Unit, onMarkAllRead: () -> Unit) {
+private fun NotificationInboxScreen(notifications: List<ViewerNotification>, onRead: (String) -> Unit, onOpenUpdate: (String) -> Unit, onMarkAllRead: () -> Unit) {
     val unread = notifications.count { !it.read }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 20.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1438,13 +1438,13 @@ private fun NotificationInboxScreen(notifications: List<ViewerNotification>, onR
         } else {
             LazyColumn(contentPadding = PaddingValues(top = 18.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(notifications, key = { it.id }) { item ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (item.read) Panel else Color(0xFF2A171A)).clickable { onRead(item.id) }.padding(15.dp), verticalAlignment = Alignment.Top) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (item.read) Panel else Color(0xFF2A171A)).clickable { if (item.id.startsWith("app-update-")) onOpenUpdate(item.id) else onRead(item.id) }.padding(15.dp), verticalAlignment = Alignment.Top) {
                         Box(Modifier.padding(top = 4.dp).size(9.dp).clip(RoundedCornerShape(50)).background(if (item.read) Color.Transparent else Accent))
                         Column(Modifier.weight(1f).padding(start = 11.dp)) {
                             Text(item.title, color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             Text(item.message, color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
                             Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(item.createdAt)), color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp))
-                            if (!item.read) TextButton(onClick = { onRead(item.id) }, contentPadding = PaddingValues(0.dp)) { Text("MARK AS READ", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                            if (item.id.startsWith("app-update-")) Text("VIEW UPDATE  →", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp)) else if (!item.read) TextButton(onClick = { onRead(item.id) }, contentPadding = PaddingValues(0.dp)) { Text("MARK AS READ", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
                         }
                     }
                 }
@@ -1509,23 +1509,65 @@ private fun SettingToggle(title: String, description: String, checked: Boolean, 
 @Composable
 private fun HelpSupportScreen() {
     val context = LocalContext.current
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Help & Support", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
-        Text("We're here to help with your OAFLIX experience.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp, bottom = 22.dp))
-        Text("CONTACT OAFLIX", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        SupportAction("Email", "oaflixofficial@gmail.com") {
-            context.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, Uri.parse("mailto:oaflixofficial@gmail.com")))
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 18.dp),
+        contentPadding = PaddingValues(top = 18.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF351014), Color(0xFF191919), Panel)))
+                .padding(20.dp)) {
+                Text("OAFLIX CARE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                Text("We're here for you.", color = White, fontSize = 27.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 9.dp))
+                Text("Need a hand with your account, playback or downloads? Reach our support team using any channel below.",
+                    color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp))
+            }
         }
-        SupportAction("WhatsApp", "+234 913 542 4851") {
-            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://wa.me/2349135424851")))
+        item { Text("GET IN TOUCH", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp)) }
+        item {
+            SupportAction("✉", "Email support", "oaflixofficial@gmail.com", "SEND EMAIL") {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, Uri.parse("mailto:oaflixofficial@gmail.com")))
+            }
         }
-        SupportAction("X", "@watchOAFLIX") {
-            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://x.com/watchOAFLIX")))
+        item {
+            SupportAction("◉", "WhatsApp support", "+234 913 542 4851", "CHAT NOW") {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://wa.me/2349135424851")))
+            }
         }
-        Text("QUICK HELP", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
-        listOf("Can't sign in? Use Forgot password on the sign-in screen.", "Playback issue? Check your connection and try again.", "Download issue? Check available storage and your Wi-Fi setting.", "Account issue? Contact support using one of the channels above.").forEach {
-            Text("•  $it", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 7.dp))
+        item {
+            SupportAction("𝕏", "Follow OAFLIX", "@watchOAFLIX", "OPEN X") {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://x.com/watchOAFLIX")))
+            }
         }
+        item { Text("QUICK HELP", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp)) }
+        items(listOf(
+            "SIGNING IN" to "Use Forgot password on the sign-in screen if you can't access your account.",
+            "VIDEO PLAYBACK" to "Check your internet connection, then close and reopen the title.",
+            "OFFLINE DOWNLOADS" to "Check available device storage and your Wi-Fi-only setting.",
+            "ACCOUNT QUESTIONS" to "Contact our support team through email or WhatsApp above."
+        )) { entry ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).padding(15.dp)) {
+                Text(entry.first, color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
+                Text(entry.second, color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
+            }
+        }
+        item { Text("OAFLIX SUPPORT  •  DEVELOPED BY DEVLYON", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) }
+    }
+}
+
+@Composable
+private fun SupportAction(icon: String, title: String, detail: String, action: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Panel)
+        .clickable(onClick = onClick).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFF351014)), contentAlignment = Alignment.Center) {
+            Text(icon, color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.weight(1f).padding(start = 13.dp)) {
+            Text(title, color = White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(detail, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+        }
+        Text("$action  ›", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 
@@ -1557,19 +1599,33 @@ private fun AccountScreen(
     }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(bottom = 30.dp)) {
         item {
-            Text("‹  BACK", color = White, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 8.dp))
-            Text("Account & Security", color = White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 16.dp))
-            Text("Manage your sign-in details securely.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Panel).padding(17.dp)) {
+            Row(Modifier.fillMaxWidth().clickable(onClick = onBack).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = White, modifier = Modifier.size(18.dp))
+                Text("PROFILE", color = White, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.2.sp, modifier = Modifier.padding(start = 8.dp))
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF3A1116), Color(0xFF211719), Panel)))
+                .padding(20.dp)) {
+                Text("ACCOUNT CENTRE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.8.sp)
+                Text("Account & Security", color = White, fontSize = 26.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 8.dp))
+                Text("Your sign-in details, protected in one place.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 14.dp)) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF63D995)))
+                    Text("ACCOUNT SETTINGS", color = Color(0xFFB9C5BC), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 7.dp))
+                }
+            }
+            Text("YOUR ACCOUNT", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, modifier = Modifier.padding(top = 22.dp, bottom = 9.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Panel).padding(18.dp)) {
                 Text("CURRENT EMAIL", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Text(email.ifBlank { "Account email unavailable" }, color = White, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp))
                 Text("MEMBER SINCE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 17.dp))
                 Text(createdLabel, color = White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
                 Text("OAFLIX ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
             }
-            Text("CHANGE EMAIL", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp))
+            Text("SIGN-IN DETAILS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, modifier = Modifier.padding(top = 25.dp, bottom = 5.dp))
+            Text("CHANGE EMAIL", color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             OutlinedTextField(value = newEmail, onValueChange = { newEmail = it }, label = { Text("New email address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Text("CHANGE PASSWORD", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp))
+            Text("CHANGE PASSWORD", color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 25.dp, bottom = 5.dp))
             OutlinedTextField(value = newPassword, onValueChange = { newPassword = it }, label = { Text("New password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = confirmPassword, onValueChange = { confirmPassword = it }, label = { Text("Confirm new password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().padding(top = 9.dp))
             Text("Confirm your current password before either change. Email updates require verification.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
@@ -1578,9 +1634,18 @@ private fun AccountScreen(
             Button(onClick = { onChangePassword(currentPassword, newPassword) }, enabled = !busy && currentPassword.isNotBlank() && newPassword.length >= 8 && newPassword == confirmPassword, modifier = Modifier.fillMaxWidth().padding(top = 9.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("UPDATE PASSWORD") }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp), color = Accent)
             if (message.isNotBlank()) Text(message, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
-            Text("DANGER ZONE", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 26.dp))
-            Text("Permanently delete your viewer account and associated profile, watch history and saved data. Admin and publisher accounts must contact support.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
-            OutlinedButton(onClick = { showDeleteConfirm = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text("DELETE MY ACCOUNT", color = Accent) }
+            Column(Modifier.fillMaxWidth().padding(top = 27.dp).clip(RoundedCornerShape(17.dp))
+                .background(Color(0xFF291316)).padding(17.dp)) {
+                Text("DANGER ZONE", color = Color(0xFFFF6872), fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+                Text("Permanently delete your viewer account and associated profile, watch history and saved data. Admin and publisher accounts must contact support.",
+                    color = Color(0xFFD0AEB1), fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
+                OutlinedButton(onClick = { showDeleteConfirm = true }, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().padding(top = 13.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF6872)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8E3038))) {
+                    Text("DELETE MY ACCOUNT", fontWeight = FontWeight.Bold)
+                }
+            }
             Text("Support  •  oaflixofficial@gmail.com", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         }
     }
