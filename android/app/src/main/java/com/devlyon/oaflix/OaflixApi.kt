@@ -89,6 +89,80 @@ class OaflixApi(context: Context) {
         val json = execute(request("/auth/v1/user", token).get().build())
         return gson.fromJson(json, Map::class.java)["email"]?.toString()
     }
+    fun currentUserDetails(): Map<String, String> {
+        val token = validAccessToken()
+        val user = gson.fromJson(execute(request("/auth/v1/user", token).get().build()), Map::class.java)
+        val id = user["id"]?.toString() ?: throw IOException("Could not identify your account.")
+        val path = "/rest/v1/profiles?select=display_name,avatar_url&user_id=eq.$id"
+        val rows: List<Map<String, Any?>> = gson.fromJson(execute(request(path, token).get().build()),
+            object : TypeToken<List<Map<String, Any?>>>() {}.type)
+        val profile = rows.firstOrNull().orEmpty()
+        return mapOf(
+            "id" to id,
+            "email" to (user["email"]?.toString() ?: ""),
+            "created_at" to (user["created_at"]?.toString() ?: ""),
+            "display_name" to (profile["display_name"]?.toString() ?: ""),
+            "avatar_url" to (profile["avatar_url"]?.toString() ?: "")
+        )
+    }
+
+    fun saveProfile(displayName: String, avatarUrl: String?) {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val row = mutableMapOf<String, Any?>("user_id" to userId, "display_name" to displayName.trim())
+        if (avatarUrl != null) row["avatar_url"] = avatarUrl
+        val body = gson.toJson(row).toRequestBody("application/json".toMediaType())
+        execute(request("/rest/v1/profiles?on_conflict=user_id", token).post(body)
+            .header("Prefer", "resolution=merge-duplicates,return=minimal").build())
+    }
+
+    fun uploadProfileAvatar(context: Context, uri: android.net.Uri): String {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Could not read the selected photo.")
+        val bytes = input.use { stream ->
+            val original = android.graphics.BitmapFactory.decodeStream(stream)
+                ?: throw IOException("Choose a valid image.")
+            val scale = minOf(1f, 512f / maxOf(original.width, original.height).toFloat())
+            val resized = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(
+                original, (original.width * scale).toInt().coerceAtLeast(1),
+                (original.height * scale).toInt().coerceAtLeast(1), true
+            ) else original
+            java.io.ByteArrayOutputStream().use { output ->
+                resized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 84, output)
+                if (resized !== original) resized.recycle()
+                if (original !== resized) original.recycle()
+                output.toByteArray()
+            }
+        }
+        if (bytes.size > 4 * 1024 * 1024) throw IOException("That photo is too large. Choose a smaller image.")
+        val path = "$userId/${java.util.UUID.randomUUID()}.jpg"
+        val upload = Request.Builder().url("$base/storage/v1/object/profile-avatars/$path")
+            .header("apikey", key).header("Authorization", "Bearer $token")
+            .header("Content-Type", "image/jpeg").header("x-upsert", "false")
+            .put(bytes.toRequestBody("image/jpeg".toMediaType())).build()
+        execute(upload)
+        return "$base/storage/v1/object/public/profile-avatars/$path"
+    }
+
+    fun changeEmail(currentPassword: String, newEmail: String) {
+        val email = currentUserEmail() ?: throw IOException("Account email unavailable.")
+        signIn(email, currentPassword)
+        val body = gson.toJson(mapOf("email" to newEmail.trim())).toRequestBody("application/json".toMediaType())
+        execute(request("/auth/v1/user", validAccessToken()).patch(body).build())
+    }
+
+    fun changePassword(currentPassword: String, newPassword: String) {
+        val email = currentUserEmail() ?: throw IOException("Account email unavailable.")
+        signIn(email, currentPassword)
+        val body = gson.toJson(mapOf("password" to newPassword)).toRequestBody("application/json".toMediaType())
+        execute(request("/auth/v1/user", validAccessToken()).put(body).build())
+    }
+
+    fun reauthenticate(password: String) {
+        val email = currentUserEmail() ?: throw IOException("Account email unavailable.")
+        signIn(email, password)
+    }
 
     fun signOut() { prefs.edit().clear().apply() }
 
@@ -143,6 +217,18 @@ class OaflixApi(context: Context) {
         val rows: List<Map<String, Any?>> = gson.fromJson(execute(request(path, token).get().build()),
             object : TypeToken<List<Map<String, Any?>>>() {}.type)
         return rows.mapNotNull { it["movie_id"]?.toString() }.distinct()
+    }
+    fun viewedMovieDates(): Map<String, String> {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val path = "/rest/v1/movie_views?select=movie_id,created_at&user_id=eq.$userId&order=created_at.desc"
+        val rows: List<Map<String, Any?>> = gson.fromJson(execute(request(path, token).get().build()),
+            object : TypeToken<List<Map<String, Any?>>>() {}.type)
+        return rows.mapNotNull { row ->
+            val id = row["movie_id"]?.toString() ?: return@mapNotNull null
+            val date = row["created_at"]?.toString() ?: return@mapNotNull null
+            id to date
+        }.toMap()
     }
 
     fun setMovieLiked(movieId: String, liked: Boolean) {
