@@ -440,6 +440,9 @@ class MainActivity : ComponentActivity() {
                                                     busy = true
                                                     try {
                                                         withContext(Dispatchers.IO) { api.deleteAccount(current) }
+                                                        withContext(Dispatchers.IO) { offlineManager.clearAll() }
+                                                        offlineEntries = emptyList()
+                                                        offlineUris = emptyMap()
                                                         signedIn = false
                                                         selectedTab = "Home"
                                                         featureMessage = ""
