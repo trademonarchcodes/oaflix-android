@@ -344,15 +344,22 @@ private fun Sidebar(selected: String, onSelect: (String) -> Unit) {
 }
 
 @Composable
-private fun HomeScreen(movies: List<Movie>, busy: Boolean, error: String, onMovie: (Movie) -> Unit, onDiscover: () -> Unit) {
+private fun HomeScreen(
+    movies: List<Movie>, continueWatching: List<Movie>, positions: Map<String, Long>,
+    busy: Boolean, error: String, onMovie: (Movie) -> Unit, onDiscover: () -> Unit
+) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 230.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF25395D), Color(0xFF111827), Color(0xFF43162D))))) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 230.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF25395D), Color(0xFF111827), Color(0xFF43162D))))) {
                 Column(Modifier.align(Alignment.BottomStart).padding(22.dp)) {
                     Text("OAFLIX SPOTLIGHT", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Text("A NEW WORLD\nAWAITS.", fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Black, color = White)
                     Text("Find your next universe.", color = Color(0xFFD5DCEC), modifier = Modifier.padding(top = 6.dp))
-                    Text("EXPLORE NOW  →", color = White, fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.padding(top = 18.dp).clip(RoundedCornerShape(10.dp)).background(Accent).clickable(onClick = onDiscover).padding(horizontal = 16.dp, vertical = 11.dp))
+                    Text("EXPLORE NOW  →", color = White, fontWeight = FontWeight.Bold, fontSize = 11.sp,
+                        modifier = Modifier.padding(top = 18.dp).clip(RoundedCornerShape(10.dp)).background(Accent)
+                            .clickable(onClick = onDiscover).padding(horizontal = 16.dp, vertical = 11.dp))
                 }
             }
         }
@@ -365,9 +372,14 @@ private fun HomeScreen(movies: List<Movie>, busy: Boolean, error: String, onMovi
                 if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Accent, strokeWidth = 2.dp)
             }
         }
-        if (movies.isNotEmpty()) {
-            item { Text("FEATURED ON OAFLIX", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, modifier = Modifier.padding(start = 20.dp, bottom = 10.dp)) }
-            item { MovieRail(movies, onMovie) }
+        if (continueWatching.isNotEmpty()) {
+            item { Text("CONTINUE WATCHING", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, modifier = Modifier.padding(start = 20.dp, bottom = 10.dp)) }
+            item { MovieRail(continueWatching, onMovie) }
+        }
+        val featured = movies.filter { it.featured }.ifEmpty { movies.take(10) }
+        if (featured.isNotEmpty()) {
+            item { Text("FEATURED ON OAFLIX", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 10.dp)) }
+            item { MovieRail(featured, onMovie) }
             item { Text("EXPLORE THE LIBRARY", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 10.dp)) }
             items(movies) { movie -> MovieRow(movie, onMovie) }
         } else if (!busy) {
@@ -379,9 +391,7 @@ private fun HomeScreen(movies: List<Movie>, busy: Boolean, error: String, onMovi
             }
         }
     }
-}
-
-@Composable
+}@Composable
 private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(movies) { movie ->
@@ -408,35 +418,123 @@ private fun MovieRow(movie: Movie, onMovie: (Movie) -> Unit) {
 
 @Composable
 private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String) -> Unit, onMovie: (Movie) -> Unit) {
+    var genre by remember { mutableStateOf("All") }
+    val genres = listOf("All") + movies.flatMap { it.genres }.distinct().sorted()
+    val filtered = movies.filter { movie ->
+        (genre == "All" || genre in movie.genres) &&
+        (query.isBlank() || movie.title.contains(query, true) ||
+            (movie.synopsis?.contains(query, true) == true) ||
+            (movie.director?.contains(query, true) == true) ||
+            movie.cast.any { it.contains(query, true) })
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Text("Discover", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 14.dp))
         Text("Find something extraordinary.", color = Muted, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
-        OutlinedTextField(query, onQuery, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search movies and series") }, shape = RoundedCornerShape(14.dp))
-        LazyColumn(contentPadding = PaddingValues(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(movies.filter { it.title.contains(query, true) || (it.synopsis?.contains(query, true) == true) }) { MovieRow(it, onMovie) }
-            if (movies.isEmpty()) item { Text("New discoveries will appear here as the library grows.", color = Muted, modifier = Modifier.padding(16.dp)) }
+        OutlinedTextField(query, onQuery, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            placeholder = { Text("Search titles, cast or directors") }, shape = RoundedCornerShape(14.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+            items(genres) { item ->
+                FilterChip(selected = genre == item, onClick = { genre = item }, label = { Text(item) })
+            }
+        }
+        LazyColumn(contentPadding = PaddingValues(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(filtered) { MovieRow(it, onMovie) }
+            if (filtered.isEmpty()) item {
+                Text(if (movies.isEmpty()) "New discoveries will appear here as the library grows." else "No titles match this search yet.", color = Muted, modifier = Modifier.padding(16.dp))
+            }
         }
     }
-}
-
-@Composable
-private fun MovieDetail(movie: Movie, player: ExoPlayer?, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("←  BACK", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 12.dp))
-        Text(movie.title, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
-        Text(movie.synopsis ?: "Discover this title on OAFLIX.", color = Muted, modifier = Modifier.padding(vertical = 14.dp))
-        if (player != null) AndroidView(factory = { context -> PlayerView(context).apply { this.player = player; useController = true } }, modifier = Modifier.fillMaxWidth().weight(1f))
-        else Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(Panel), contentAlignment = Alignment.Center) { Text("This title is not available to stream yet.", color = Muted) }
+}@Composable
+private fun MovieDetail(
+    movie: Movie, player: ExoPlayer?, isLiked: Boolean, downloadStatus: String?,
+    onToggleLike: () -> Unit, onDownload: () -> Unit, onBack: () -> Unit
+) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
+        item {
+            Text("←  BACK", color = Accent, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 18.dp, vertical = 14.dp))
+        }
+        item {
+            AsyncImage(model = movie.backdrop ?: movie.poster, contentDescription = movie.title,
+                modifier = Modifier.fillMaxWidth().height(190.dp).background(Panel))
+        }
+        item {
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+                Text(movie.title, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+                val metadata = listOfNotNull(movie.contentRating, movie.runtimeMinutes?.let { "$it min" }, movie.genres.takeIf { it.isNotEmpty() }?.joinToString(" • "))
+                if (metadata.isNotEmpty()) Text(metadata.joinToString("  •  "), color = Cyan, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+                Text(movie.synopsis ?: "Discover this title on OAFLIX.", color = Muted, modifier = Modifier.padding(top = 12.dp))
+                if (!movie.director.isNullOrBlank()) Text("Director  ${movie.director}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                if (movie.cast.isNotEmpty()) Text("Starring  ${movie.cast.joinToString(", ")}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = onToggleLike, modifier = Modifier.weight(1f)) {
+                        Text(if (isLiked) "♥  IN MY LIST" else "♡  MY LIST")
+                    }
+                    Button(onClick = onDownload, enabled = movie.video != null && downloadStatus == null, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                        Text(downloadStatus ?: "↓  DOWNLOAD")
+                    }
+                }
+                if (player == null) Text("This title is not available to stream yet.", color = Muted, modifier = Modifier.padding(top = 18.dp))
+                else {
+                    AndroidView(factory = { context -> PlayerView(context).apply {
+                        this.player = player
+                        useController = true
+                        controllerAutoShow = true
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                    } }, modifier = Modifier.fillMaxWidth().height(235.dp).padding(top = 18.dp))
+                }
+            }
+        }
     }
-}
-
-@Composable
+}@Composable
 private fun EmptyFeatureScreen(title: String, description: String, mark: String) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(mark, color = Accent, fontSize = 54.sp)
         Text(title, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
         Text(description, color = Muted, modifier = Modifier.padding(top = 8.dp))
         Text("MORE FEATURES ARE COMING", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, modifier = Modifier.padding(top = 22.dp))
+    }
+}
+
+@Composable
+private fun MovieCollectionScreen(title: String, movies: List<Movie>, onMovie: (Movie) -> Unit, emptyText: String) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp)) {
+        item { Text(title, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold) }
+        if (movies.isEmpty()) item { Text(emptyText, color = Muted, modifier = Modifier.padding(top = 16.dp)) }
+        items(movies) { MovieRow(it, onMovie) }
+    }
+}
+
+@Composable
+private fun DownloadsScreen(
+    entries: List<OfflineEntry>, onPlay: (OfflineEntry) -> Unit,
+    onRemove: (String) -> Unit, onRefresh: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Downloads", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Available offline for seven days after completion.", color = Muted, fontSize = 11.sp)
+            }
+            TextButton(onClick = onRefresh) { Text("REFRESH", color = Cyan) }
+        }
+        if (entries.isEmpty()) Text("Your offline library is empty. Open a movie and tap Download to save it on this device.", color = Muted, modifier = Modifier.padding(top = 22.dp))
+        LazyColumn(contentPadding = PaddingValues(top = 14.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(entries) { entry ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AsyncImage(model = entry.movie.poster, contentDescription = entry.movie.title, modifier = Modifier.size(58.dp, 82.dp).clip(RoundedCornerShape(8.dp)))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.movie.title, fontWeight = FontWeight.Bold, maxLines = 2)
+                        Text(if (entry.status == "Ready") "READY • EXPIRES IN 7 DAYS" else "${entry.status} • ${entry.progress}%", color = Cyan, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                        if (entry.status != "Ready") LinearProgressIndicator(progress = { entry.progress / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
+                        else TextButton(onClick = { onPlay(entry) }) { Text("PLAY OFFLINE") }
+                    }
+                    TextButton(onClick = { onRemove(entry.movie.id) }) { Text("REMOVE", color = Muted) }
+                }
+            }
+        }
     }
 }
 
