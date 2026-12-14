@@ -296,7 +296,7 @@ class MainActivity : ComponentActivity() {
                                         title = if (selectedTab == "Profile") "My OAFLIX" else selectedTab,
                                         onDownloads = { navigateTo("Downloads") },
                                         onNotifications = { navigateTo("Notifications") },
-                                        onBack = if (selectedTab in listOf("Account", "History", "App Updates", "Notifications")) ({ goBack() }) else null
+                                        onBack = if (selectedTab in listOf("Account", "History", "App Updates", "App Settings", "Help", "Notifications")) ({ goBack() }) else null
                                     )
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                     when (selectedTab) {
@@ -349,7 +349,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         )
                                         "Profile" -> ProfileScreen(
-                                            { navigateTo("App Updates") },
+                                            { navigateTo("App Settings") },
                                             { navigateTo("History") },
                                             { navigateTo("Account") },
                                             { navigateTo("Help") },
@@ -412,6 +412,20 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
+                if (showSignOutDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showSignOutDialog = false },
+                        title = { Text("Sign out of OAFLIX?") },
+                        text = { Text("You'll need to sign in again to access your account and downloads.") },
+                        confirmButton = { TextButton(onClick = {
+                            showSignOutDialog = false
+                            api.signOut()
+                            signedIn = false
+                            screenBackStack.clear()
+                        }) { Text("SIGN OUT", color = Accent) } },
+                        dismissButton = { TextButton(onClick = { showSignOutDialog = false }) { Text("CANCEL") } }
+                    )
                 }
             }
         }
