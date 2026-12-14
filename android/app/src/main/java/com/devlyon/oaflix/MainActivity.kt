@@ -942,7 +942,7 @@ private fun DownloadsScreen(
 }
 
 @Composable
-private fun ProfileScreen(onSettings: () -> Unit, onHistory: () -> Unit, onAccount: () -> Unit, onHelp: () -> Unit, onAppUpdates: () -> Unit, onSignOut: () -> Unit) {
+private fun ProfileScreen(email: String, displayName: String, avatarUrl: String, onEdit: () -> Unit, onSettings: () -> Unit, onHistory: () -> Unit, onAccount: () -> Unit, onHelp: () -> Unit, onAppUpdates: () -> Unit, onSignOut: () -> Unit) {
     val context = LocalContext.current
     LazyColumn(
         Modifier.fillMaxSize().background(Ink),
@@ -953,14 +953,15 @@ private fun ProfileScreen(onSettings: () -> Unit, onHistory: () -> Unit, onAccou
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 28.dp, bottomEnd = 28.dp))
                 .background(Color(0xFF242424)).padding(horizontal = 18.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(112.dp).clip(RoundedCornerShape(25.dp)).background(Color(0xFF07566B)),
+                Box(Modifier.size(112.dp).clip(RoundedCornerShape(25.dp)).background(Color(0xFF303030)),
                     contentAlignment = Alignment.Center) {
-                    Text("☺", color = White, fontSize = 66.sp, fontWeight = FontWeight.Light)
+                    if (avatarUrl.isNotBlank()) AsyncImage(model = avatarUrl, contentDescription = "Profile photo", modifier = Modifier.fillMaxSize())
+                    else Text("☺", color = White, fontSize = 66.sp, fontWeight = FontWeight.Light)
                 }
-                Text("OAFLIX Viewer", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                Text(displayName.ifBlank { "OAFLIX Viewer" }, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 12.dp))
-                Text("Your personal entertainment space", color = Color(0xFFBDBDBD), fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 4.dp))
+                Text(email, color = Color(0xFFBDBDBD), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                TextButton(onClick = onEdit, modifier = Modifier.padding(top = 3.dp)) { Text("EDIT PROFILE", color = Accent) }
             }
         }
         item {
@@ -968,10 +969,13 @@ private fun ProfileScreen(onSettings: () -> Unit, onHistory: () -> Unit, onAccou
                 letterSpacing = 1.4.sp, modifier = Modifier.padding(start = 3.dp, top = 9.dp))
             Row(Modifier.fillMaxWidth().padding(top = 9.dp).clip(RoundedCornerShape(12.dp))
                 .background(Color(0xFF242424)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(11.dp)).background(Color(0xFF07566B)),
-                    contentAlignment = Alignment.Center) { Text("☺", color = White, fontSize = 30.sp) }
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(11.dp)).background(Color(0xFF303030)),
+                    contentAlignment = Alignment.Center) {
+                    if (avatarUrl.isNotBlank()) AsyncImage(model = avatarUrl, contentDescription = null, modifier = Modifier.fillMaxSize())
+                    else Text("☺", color = White, fontSize = 30.sp)
+                }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text("Viewer profile", color = White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(displayName.ifBlank { "Viewer profile" }, color = White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text("Personal account", color = Muted, fontSize = 11.sp)
                 }
             }
