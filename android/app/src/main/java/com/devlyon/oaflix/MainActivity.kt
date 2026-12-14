@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
                 if (signedIn) {
                     busy = true
                     try {
-                        role = withContext(Dispatchers.IO) { api.currentRole() }
+                        role = withContext(Dispatchers.IO) { runCatching { api.currentRole() }.getOrDefault("viewer") }
                         movies = withContext(Dispatchers.IO) { api.movies() }
                         error = ""
                     } catch (e: Exception) {
@@ -159,7 +159,7 @@ class MainActivity : ComponentActivity() {
                                         "Discover" -> DiscoverScreen(movies, query, { query = it }, { selected = it })
                                         "My List" -> EmptyFeatureScreen("Your list starts here", "Save movies and series to keep your next watch close.", "♡")
                                         "Downloads" -> EmptyFeatureScreen("Watch anywhere", "Your offline downloads will live here. Downloads will expire after seven days.", "↓")
-                                        "Profile" -> ProfileScreen(role, { selectedTab = "App Updates" }, { api.signOut(); signedIn = false })
+                                        "Profile" -> ProfileScreen(role, { selectedTab = "App Updates" }, { selectedTab = "Admin" }, { api.signOut(); signedIn = false })
                                         "App Updates" -> UpdatesScreen(updateMessage, checkingUpdate, {
                                             checkingUpdate = true
                                             updateMessage = "Checking the official OAFLIX release…"
@@ -356,12 +356,12 @@ private fun EmptyFeatureScreen(title: String, description: String, mark: String)
 }
 
 @Composable
-private fun ProfileScreen(role: String, onUpdates: () -> Unit, onSignOut: () -> Unit) {
+private fun ProfileScreen(role: String, onUpdates: () -> Unit, onAdmin: () -> Unit, onSignOut: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("Your account", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
         Text("Manage your OAFLIX experience.", color = Muted, modifier = Modifier.padding(top = 5.dp, bottom = 20.dp))
         ProfileAction("App Updates", "Check for the latest OAFLIX version", "↻", onUpdates)
-        if (role == "admin") ProfileAction("Admin Control Centre", "Manage the OAFLIX platform", "▦", { })
+        if (role == "admin") ProfileAction("Admin Control Centre", "Manage the OAFLIX platform", "▦", onAdmin)
         ProfileAction("Sign out", "Sign out of this device", "⇥", onSignOut)
     }
 }
