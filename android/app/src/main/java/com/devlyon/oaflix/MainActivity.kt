@@ -368,7 +368,7 @@ class MainActivity : ComponentActivity() {
                                         title = if (selectedTab == "Profile") "My OAFLIX" else selectedTab,
                                         onDownloads = { navigateTo("Downloads") },
                                         onNotifications = { navigateTo("Notification Inbox") },
-                                        onBack = if (selectedTab in listOf("Account", "History", "App Updates", "App Settings", "Help", "Notification Preferences", "Edit Profile")) ({ goBack() }) else null
+                                        onBack = if (selectedTab in listOf("Account", "History", "App Updates", "App Settings", "Help", "Notification Inbox", "Notification Preferences", "Edit Profile")) ({ goBack() }) else null
                                     )
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                     when (selectedTab) {
