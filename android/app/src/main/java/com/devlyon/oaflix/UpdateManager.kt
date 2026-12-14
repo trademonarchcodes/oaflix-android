@@ -89,6 +89,7 @@ class UpdateManager(
     }
 
     fun downloadUpdate() {
+        if (pendingInstallUri != null) { installPendingUpdate(); return }
         val release = availableRelease ?: run {
             checkForUpdates()
             return
