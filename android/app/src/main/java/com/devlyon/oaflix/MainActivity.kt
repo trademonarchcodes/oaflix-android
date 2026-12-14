@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
             fun goBack() {
                 if (selected != null) { selected = null; playingTrailer = false; return }
                 // Profile sections always return directly to the Profile page.
-                if (selectedTab in listOf("Account", "History", "App Settings", "App Updates", "Help", "Edit Profile")) {
+                if (selectedTab in listOf("Account", "History", "App Settings", "App Updates", "Help", "Edit Profile", "Notification Preferences")) {
                     selectedTab = "Profile"
                     screenBackStack.clear()
                     return
@@ -367,8 +367,8 @@ class MainActivity : ComponentActivity() {
                                     AppHeader(
                                         title = if (selectedTab == "Profile") "My OAFLIX" else selectedTab,
                                         onDownloads = { navigateTo("Downloads") },
-                                        onNotifications = { navigateTo("Notifications") },
-                                        onBack = if (selectedTab in listOf("Account", "History", "App Updates", "App Settings", "Help", "Notifications", "Edit Profile")) ({ goBack() }) else null
+                                        onNotifications = { navigateTo("Notification Inbox") },
+                                        onBack = if (selectedTab in listOf("Account", "History", "App Updates", "App Settings", "Help", "Notification Preferences", "Edit Profile")) ({ goBack() }) else null
                                     )
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                     when (selectedTab) {
@@ -521,13 +521,14 @@ class MainActivity : ComponentActivity() {
                                             }
                                         )
                                         "Help" -> HelpSupportScreen()
-                                        "App Settings" -> AppSettingsScreen { navigateTo("Notifications") }
+                                        "App Settings" -> AppSettingsScreen { navigateTo("Notification Preferences") }
                                         "App Updates" -> UpdatesScreen(updateMessage, checkingUpdate, {
                                             checkingUpdate = true
                                             updateMessage = "Checking the official OAFLIX release…"
                                             updater.checkAndDownload()
                                         })
-                                        "Notifications" -> NotificationSettingsScreen()
+                                        "Notification Inbox" -> NotificationInboxScreen()
+                                        "Notification Preferences" -> NotificationSettingsScreen()
                                         else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie ->
                                             val next = movie.id !in likedIds
                                             lifecycleScope.launch {
@@ -1228,6 +1229,36 @@ private fun AppSettingsScreen(onNotifications: () -> Unit) {
         OutlinedButton(onClick = onNotifications, modifier = Modifier.fillMaxWidth()) { Text("NOTIFICATION PREFERENCES") }
         Text("STORAGE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 22.dp))
         Text("Manage individual offline titles from Downloads. Downloads expire seven days after completion.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+@Composable
+private fun NotificationInboxScreen() {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            Icons.Filled.Notifications,
+            contentDescription = null,
+            tint = Accent,
+            modifier = Modifier.size(58.dp)
+        )
+        Text(
+            "You're all caught up",
+            color = White,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(top = 18.dp)
+        )
+        Text(
+            "New OAFLIX announcements and account notifications will appear here when they're available.",
+            color = Muted,
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
+            modifier = Modifier.padding(top = 8.dp)
+        )
     }
 }
 
