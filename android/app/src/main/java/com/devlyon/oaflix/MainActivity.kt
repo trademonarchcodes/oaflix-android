@@ -242,10 +242,12 @@ class MainActivity : ComponentActivity() {
                                         "Downloads" -> DownloadsScreen(
                                             offlineEntries,
                                             onPlay = { entry ->
-                                                val uri = offlineManager.localUri(entry.movie.id)
-                                                if (uri != null) {
-                                                    offlineUris = offlineUris + (entry.movie.id to uri)
-                                                    selected = entry.movie
+                                                lifecycleScope.launch {
+                                                    val uri = withContext(Dispatchers.IO) { offlineManager.localUri(entry.movie.id) }
+                                                    if (uri != null) {
+                                                        offlineUris = offlineUris + (entry.movie.id to uri)
+                                                        selected = entry.movie
+                                                    }
                                                 }
                                             },
                                             onRemove = { id ->
