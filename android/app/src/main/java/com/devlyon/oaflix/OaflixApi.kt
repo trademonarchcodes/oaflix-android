@@ -83,7 +83,69 @@ class OaflixApi(context: Context) {
         }
     }
 
+
     fun signOut() { prefs.edit().clear().apply() }
+
+    private fun validAccessToken(): String {
+        val expiresAt = prefs.getLong("expires_at", 0L)
+        if (expiresAt > 0 && expiresAt <= System.currentTimeMillis() / 1000 + 60) refreshSession()
+        return prefs.getString("access_token", null) ?: throw IOException("Please sign in again.")
+    }
+
+    private fun currentUserId(token: String): String {
+        val json = execute(request("/auth/v1/user", token).get().build())
+        return gson.fromJson(json, Map::class.java)["id"]?.toString()
+            ?: throw IOException("Could not identify your OAFLIX account.")
+    }
+
+    fun likedMovieIds(): Set<String> {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val path = "/rest/v1/movie_likes?select=movie_id&user_id=eq.$userId"
+        val rows: List<Map<String, Any?>> = gson.fromJson(execute(request(path, token).get().build()),
+            object : TypeToken<List<Map<String, Any?>>>() {}.type)
+        return rows.mapNotNull { it["movie_id"]?.toString() }.toSet()
+    }
+
+    fun setMovieLiked(movieId: String, liked: Boolean) {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val path = "/rest/v1/movie_likes?movie_id=eq.$movieId&user_id=eq.$userId"
+        val call = if (liked) {
+            val body = gson.toJson(mapOf("movie_id" to movieId, "user_id" to userId))
+                .toRequestBody("application/json".toMediaType())
+            request("/rest/v1/movie_likes", token).post(body)
+                .header("Prefer", "return=minimal").build()
+        } else request(path, token).delete().build()
+        execute(call)
+    }
+
+    fun saveWatchProgress(movieId: String, positionMs: Long, durationMs: Long) {
+        if (positionMs < 0 || durationMs < 0) return
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val body = gson.toJson(mapOf(
+            "user_id" to userId, "movie_id" to movieId,
+            "position_ms" to positionMs, "duration_ms" to durationMs,
+            "updated_at" to java.time.Instant.now().toString()
+        )).toRequestBody("application/json".toMediaType())
+        execute(request("/rest/v1/watch_progress?on_conflict=user_id,movie_id", token)
+            .post(body).header("Prefer", "resolution=merge-duplicates,return=minimal").build())
+    }
+
+    fun watchProgress(): Map<String, Long> {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val path = "/rest/v1/watch_progress?select=movie_id,position_ms,duration_ms&user_id=eq.$userId&order=updated_at.desc"
+        val rows: List<Map<String, Any?>> = gson.fromJson(execute(request(path, token).get().build()),
+            object : TypeToken<List<Map<String, Any?>>>() {}.type)
+        return rows.mapNotNull { row ->
+            val id = row["movie_id"]?.toString() ?: return@mapNotNull null
+            val position = (row["position_ms"] as? Number)?.toLong() ?: 0L
+            val duration = (row["duration_ms"] as? Number)?.toLong() ?: 0L
+            if (duration > 0 && position >= duration - 30_000L) null else id to position
+        }.toMap()
+    }
 
     private fun signedStorageUrl(path: String, token: String, expiresIn: Int = 21600): String {
         val encodedPath = path.trim('/').split('/').joinToString("/") {
@@ -99,10 +161,8 @@ class OaflixApi(context: Context) {
     }
 
     fun movies(): List<Movie> {
-        val expiresAt = prefs.getLong("expires_at", 0L)
-        if (expiresAt > 0 && expiresAt <= System.currentTimeMillis() / 1000 + 60) refreshSession()
-        val token = prefs.getString("access_token", null) ?: throw IOException("Please sign in again.")
-        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
+        val token = validAccessToken()
+        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
         val json = execute(request(path, token).get().build())
         val type = object : TypeToken<List<Map<String, Any?>>>() {}.type
         val rows: List<Map<String, Any?>> = gson.fromJson(json, type)
@@ -124,7 +184,17 @@ class OaflixApi(context: Context) {
                 rawVideo.isNotBlank() -> runCatching { signedStorageUrl(rawVideo, token) }.getOrNull()
                 else -> null
             }
-            Movie(id, row["title"]?.toString() ?: "Untitled", row["synopsis"]?.toString(), poster, video)
+
+            val genres = (row["genres"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
+            val cast = (row["cast_names"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
+            Movie(
+                id, row["title"]?.toString() ?: "Untitled", row["synopsis"]?.toString(), poster, video,
+                backdrop = row["backdrop_url"]?.toString(), genres = genres,
+                director = row["director"]?.toString(), producer = row["producer"]?.toString(),
+                runtimeMinutes = (row["runtime_minutes"] as? Number)?.toInt(),
+                contentRating = row["content_rating"]?.toString(), cast = cast,
+                featured = row["is_featured"] as? Boolean ?: false
+            )
         }
     }
 }
