@@ -655,7 +655,8 @@ class MainActivity : ComponentActivity() {
                                                     viewerNotifications[index] = viewerNotifications[index].copy(read = true)
                                                 }
                                                 persistViewerNotifications()
-                                            }
+                                            },
+                                            onOpenUpdate = { navigateTo("App Updates") }
                                         )
                                         "Notification Preferences" -> NotificationSettingsScreen()
                                         else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie ->
