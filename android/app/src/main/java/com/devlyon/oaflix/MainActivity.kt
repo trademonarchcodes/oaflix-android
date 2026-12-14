@@ -3,6 +3,7 @@ package com.devlyon.oaflix
 import android.os.Bundle
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -86,6 +87,18 @@ class MainActivity : ComponentActivity() {
             var playingTrailer by remember { mutableStateOf(false) }
             var query by remember { mutableStateOf("") }
             var selectedTab by remember { mutableStateOf("Home") }
+            val screenBackStack = remember { mutableStateListOf<String>() }
+            fun navigateTo(screen: String) {
+                if (screen == selectedTab) return
+                screenBackStack.add(selectedTab)
+                selectedTab = screen
+            }
+            fun goBack() {
+                if (selected != null) { selected = null; playingTrailer = false; return }
+                if (screenBackStack.isNotEmpty()) selectedTab = screenBackStack.removeAt(screenBackStack.lastIndex)
+                else if (selectedTab != "Home") selectedTab = "Home"
+            }
+            BackHandler(enabled = selected != null || selectedTab != "Home") { goBack() }
             var updateMessage by remember { mutableStateOf("Check for the latest official OAFLIX release.") }
             var checkingUpdate by remember { mutableStateOf(false) }
             val updater = remember { UpdateManager(this@MainActivity) {
@@ -273,12 +286,15 @@ class MainActivity : ComponentActivity() {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
                             val wide = maxWidth >= 700.dp
                             Row(Modifier.fillMaxSize()) {
-                                if (wide) Sidebar(selectedTab) { selectedTab = it }
+                                if (wide) Sidebar(selectedTab) {
+                                    screenBackStack.clear()
+                                    selectedTab = it
+                                }
                                 Column(Modifier.weight(1f).fillMaxHeight()) {
                                     AppHeader(
                                         title = if (selectedTab == "Profile") "My OAFLIX" else selectedTab,
-                                        onDownloads = { selectedTab = "Downloads" },
-                                        onNotifications = { selectedTab = "Notifications" }
+                                        onDownloads = { navigateTo("Downloads") },
+                                        onNotifications = { navigateTo("Notifications") }
                                     )
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                     when (selectedTab) {
@@ -331,12 +347,12 @@ class MainActivity : ComponentActivity() {
                                             }
                                         )
                                         "Profile" -> ProfileScreen(
-                                            { selectedTab = "App Updates" },
-                                            { selectedTab = "History" },
-                                            { selectedTab = "Account" },
+                                            { navigateTo("App Updates") },
+                                            { navigateTo("History") },
+                                            { navigateTo("Account") },
                                             { api.signOut(); signedIn = false }
                                         )
-                                        "Account" -> AccountScreen(accountEmail) { selectedTab = "Profile" }
+                                        "Account" -> AccountScreen(accountEmail) { goBack() }
                                         "History" -> MovieCollectionScreen(
                                             "Watch history",
                                             viewedIds.mapNotNull { id -> movies.firstOrNull { it.id == id } },
@@ -365,7 +381,10 @@ class MainActivity : ComponentActivity() {
                                     }
                                     }
                                     if (!wide) {
-                                        FloatingViewerNavigation(selectedTab) { selectedTab = it }
+                                        FloatingViewerNavigation(selectedTab) {
+                                            screenBackStack.clear()
+                                            selectedTab = it
+                                        }
                                     }
                                 }
                             }
