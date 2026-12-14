@@ -1599,19 +1599,33 @@ private fun AccountScreen(
     }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(bottom = 30.dp)) {
         item {
-            Text("‹  BACK", color = White, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 8.dp))
-            Text("Account & Security", color = White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 16.dp))
-            Text("Manage your sign-in details securely.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Panel).padding(17.dp)) {
+            Row(Modifier.fillMaxWidth().clickable(onClick = onBack).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = White, modifier = Modifier.size(18.dp))
+                Text("PROFILE", color = White, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.2.sp, modifier = Modifier.padding(start = 8.dp))
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF3A1116), Color(0xFF211719), Panel)))
+                .padding(20.dp)) {
+                Text("ACCOUNT CENTRE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.8.sp)
+                Text("Account & Security", color = White, fontSize = 26.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 8.dp))
+                Text("Your sign-in details, protected in one place.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 14.dp)) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF63D995)))
+                    Text("ACCOUNT SETTINGS", color = Color(0xFFB9C5BC), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 7.dp))
+                }
+            }
+            Text("YOUR ACCOUNT", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, modifier = Modifier.padding(top = 22.dp, bottom = 9.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Panel).padding(18.dp)) {
                 Text("CURRENT EMAIL", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Text(email.ifBlank { "Account email unavailable" }, color = White, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp))
                 Text("MEMBER SINCE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 17.dp))
                 Text(createdLabel, color = White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
                 Text("OAFLIX ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
             }
-            Text("CHANGE EMAIL", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp))
+            Text("SIGN-IN DETAILS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, modifier = Modifier.padding(top = 25.dp, bottom = 5.dp))
+            Text("CHANGE EMAIL", color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             OutlinedTextField(value = newEmail, onValueChange = { newEmail = it }, label = { Text("New email address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Text("CHANGE PASSWORD", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp))
+            Text("CHANGE PASSWORD", color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 25.dp, bottom = 5.dp))
             OutlinedTextField(value = newPassword, onValueChange = { newPassword = it }, label = { Text("New password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = confirmPassword, onValueChange = { confirmPassword = it }, label = { Text("Confirm new password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().padding(top = 9.dp))
             Text("Confirm your current password before either change. Email updates require verification.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
@@ -1620,9 +1634,18 @@ private fun AccountScreen(
             Button(onClick = { onChangePassword(currentPassword, newPassword) }, enabled = !busy && currentPassword.isNotBlank() && newPassword.length >= 8 && newPassword == confirmPassword, modifier = Modifier.fillMaxWidth().padding(top = 9.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("UPDATE PASSWORD") }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp), color = Accent)
             if (message.isNotBlank()) Text(message, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
-            Text("DANGER ZONE", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 26.dp))
-            Text("Permanently delete your viewer account and associated profile, watch history and saved data. Admin and publisher accounts must contact support.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
-            OutlinedButton(onClick = { showDeleteConfirm = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text("DELETE MY ACCOUNT", color = Accent) }
+            Column(Modifier.fillMaxWidth().padding(top = 27.dp).clip(RoundedCornerShape(17.dp))
+                .background(Color(0xFF291316)).padding(17.dp)) {
+                Text("DANGER ZONE", color = Color(0xFFFF6872), fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+                Text("Permanently delete your viewer account and associated profile, watch history and saved data. Admin and publisher accounts must contact support.",
+                    color = Color(0xFFD0AEB1), fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
+                OutlinedButton(onClick = { showDeleteConfirm = true }, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().padding(top = 13.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF6872)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8E3038))) {
+                    Text("DELETE MY ACCOUNT", fontWeight = FontWeight.Bold)
+                }
+            }
             Text("Support  •  oaflixofficial@gmail.com", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         }
     }
