@@ -122,6 +122,20 @@ class OaflixApi(context: Context) {
             .header("Prefer", "return=minimal").build())
     }
 
+    fun removeMovieViews(movieId: String) {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        execute(request("/rest/v1/movie_views?user_id=eq.$userId&movie_id=eq.$movieId", token).delete().build())
+        execute(request("/rest/v1/watch_progress?user_id=eq.$userId&movie_id=eq.$movieId", token).delete().build())
+    }
+
+    fun clearMovieViews() {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        execute(request("/rest/v1/movie_views?user_id=eq.$userId", token).delete().build())
+        execute(request("/rest/v1/watch_progress?user_id=eq.$userId", token).delete().build())
+    }
+
     fun viewedMovieIds(): List<String> {
         val token = validAccessToken()
         val userId = currentUserId(token)
