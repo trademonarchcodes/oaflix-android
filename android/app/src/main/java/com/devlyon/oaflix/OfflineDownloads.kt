@@ -46,7 +46,7 @@ class OfflineDownloadManager(context: Context) {
             .setTitle(movie.title)
             .setDescription("Downloading for offline viewing")
             .setMimeType("video/mp4")
-            .setAllowedOverMetered(true)
+            .setAllowedOverMetered(!app.getSharedPreferences("oaflix_viewer_settings", Context.MODE_PRIVATE).getBoolean("wifi_only", true))
             .setAllowedOverRoaming(false)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setDestinationInExternalFilesDir(app, Environment.DIRECTORY_MOVIES, "OAFLIX/${movie.id}.mp4")
