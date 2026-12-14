@@ -993,7 +993,6 @@ private fun ProfileAction(title: String, description: String, mark: String, onCl
 }
 
 @Composable
-@Composable
 private fun WatchHistoryScreen(
     movies: List<Movie>, positions: Map<String, Long>, onMovie: (Movie) -> Unit,
     onRemove: (Movie) -> Unit, onClear: () -> Unit
@@ -1127,6 +1126,7 @@ private fun SupportAction(title: String, detail: String, onClick: () -> Unit) {
     }
 }
 
+@Composable
 private fun AccountScreen(email: String, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("‹  BACK", color = White, fontWeight = FontWeight.Bold,
