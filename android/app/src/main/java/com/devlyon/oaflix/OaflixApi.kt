@@ -149,7 +149,7 @@ class OaflixApi(context: Context) {
         val email = currentUserEmail() ?: throw IOException("Account email unavailable.")
         signIn(email, currentPassword)
         val body = gson.toJson(mapOf("email" to newEmail.trim())).toRequestBody("application/json".toMediaType())
-        execute(request("/auth/v1/user", validAccessToken()).patch(body).build())
+        execute(request("/auth/v1/user", validAccessToken()).put(body).build())
     }
 
     fun changePassword(currentPassword: String, newPassword: String) {
