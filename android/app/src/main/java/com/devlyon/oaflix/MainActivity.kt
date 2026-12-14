@@ -40,7 +40,13 @@ private val Cyan = Color(0xFF19D9F2)
 private val Muted = Color(0xFF9CA7BB)
 private val White = Color(0xFFF8F9FC)
 
-data class Movie(val id: String, val title: String, val synopsis: String?, val poster: String?, val video: String?)
+data class Movie(
+    val id: String, val title: String, val synopsis: String?, val poster: String?, val video: String?,
+    val backdrop: String? = null, val genres: List<String> = emptyList(),
+    val director: String? = null, val producer: String? = null,
+    val runtimeMinutes: Int? = null, val contentRating: String? = null,
+    val cast: List<String> = emptyList(), val featured: Boolean = false
+)
 
 private val viewerTabs = listOf("Home", "Discover", "My List", "Downloads", "Profile")
 private val tabMarks = mapOf("Home" to "⌂", "Discover" to "⌕", "My List" to "♡", "Downloads" to "↓", "Profile" to "◉")
