@@ -84,6 +84,12 @@ class OaflixApi(context: Context) {
     }
 
 
+    fun currentUserEmail(): String? {
+        val token = validAccessToken()
+        val json = execute(request("/auth/v1/user", token).get().build())
+        return gson.fromJson(json, Map::class.java)["email"]?.toString()
+    }
+
     fun signOut() { prefs.edit().clear().apply() }
 
     private fun validAccessToken(): String {
