@@ -149,11 +149,24 @@ class MainActivity : ComponentActivity() {
                         val position = player.currentPosition
                         val duration = player.duration.coerceAtLeast(0L)
                         withContext(Dispatchers.IO) { runCatching { api.saveWatchProgress(id, position, duration) } }
-                        watchPositions = watchPositions + (id to position)
+                        watchPositions = if (duration > 0 && position >= duration - 30_000L)
+                            watchPositions - id else watchPositions + (id to position)
                     }
                 }
             }
-            DisposableEffect(player) { onDispose { player?.release() } }
+            DisposableEffect(player, selected?.id) {
+                val activeId = selected?.id
+                onDispose {
+                    val position = player?.currentPosition ?: 0L
+                    val duration = player?.duration?.coerceAtLeast(0L) ?: 0L
+                    if (activeId != null && position > 0L) {
+                        lifecycleScope.launch {
+                            withContext(Dispatchers.IO) { runCatching { api.saveWatchProgress(activeId, position, duration) } }
+                        }
+                    }
+                    player?.release()
+                }
+            }
 
             MaterialTheme(colorScheme = darkColorScheme(
                 background = Ink, surface = Panel, surfaceVariant = PanelSoft,
