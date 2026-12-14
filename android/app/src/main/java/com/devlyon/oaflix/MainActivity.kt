@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
             var email by remember { mutableStateOf("") }
             var password by remember { mutableStateOf("") }
             var signedIn by remember { mutableStateOf(api.hasSession()) }
+            var showLoginReveal by remember { mutableStateOf(false) }
             var creatingAccount by remember { mutableStateOf(false) }
             var busy by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf("") }
@@ -84,6 +85,13 @@ class MainActivity : ComponentActivity() {
                 checkingUpdate = false
             } }
             DisposableEffect(Unit) { updater.register(); onDispose { updater.unregister() } }
+
+            LaunchedEffect(showLoginReveal) {
+                if (showLoginReveal) {
+                    delay(3500)
+                    showLoginReveal = false
+                }
+            }
 
             LaunchedEffect(selected?.id) {
                 selected?.id?.let { id ->
@@ -189,7 +197,7 @@ class MainActivity : ComponentActivity() {
                                             if (creatingAccount) api.signUp(email.trim(), password)
                                             else { api.signIn(email.trim(), password); "Welcome back to OAFLIX!" }
                                         }
-                                        if (api.hasSession()) signedIn = true else notice = result
+                                        if (api.hasSession()) { showLoginReveal = true; signedIn = true } else notice = result
                                     } catch (e: Exception) {
                                         error = e.message ?: "Authentication failed."
                                     }
@@ -212,6 +220,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         )
+                    } else if (showLoginReveal) {
+                        LoginRevealScreen()
                     } else if (selected != null) {
                         MovieDetail(
                             movie = selected!!, player = player,
@@ -509,11 +519,25 @@ private fun HomeSectionHeading(kicker: String, title: String) {
 }
 @Composable
 private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
         items(movies) { movie ->
-            Column(Modifier.width(124.dp).clickable { onMovie(movie) }) {
-                AsyncImage(model = movie.poster, contentDescription = movie.title, modifier = Modifier.fillMaxWidth().height(174.dp).clip(RoundedCornerShape(14.dp)).background(Panel))
-                Text(movie.title, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(top = 7.dp))
+            Column(Modifier.width(146.dp).clickable { onMovie(movie) }) {
+                Box(Modifier.fillMaxWidth().height(205.dp).clip(RoundedCornerShape(15.dp)).background(Panel)) {
+                    AsyncImage(model = movie.poster, contentDescription = movie.title,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize())
+                    Box(Modifier.fillMaxWidth().height(64.dp).align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.85f)))))
+                    if (movie.featured) Text("OAFLIX PICK", color = White, fontSize = 8.sp,
+                        fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
+                        modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                            .clip(RoundedCornerShape(6.dp)).background(Accent.copy(alpha = 0.92f))
+                            .padding(horizontal = 7.dp, vertical = 5.dp))
+                }
+                Text(movie.title, color = White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                    maxLines = 1, modifier = Modifier.padding(top = 8.dp))
+                Text(movie.genres.take(2).joinToString("  •  ").ifBlank { "Discover on OAFLIX" },
+                    color = Muted, fontSize = 9.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
             }
         }
     }
@@ -521,14 +545,51 @@ private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit) {
 
 @Composable
 private fun MovieRow(movie: Movie, onMovie: (Movie) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).clip(RoundedCornerShape(15.dp)).background(Panel).clickable { onMovie(movie) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        AsyncImage(model = movie.poster, contentDescription = movie.title, modifier = Modifier.size(72.dp, 100.dp).clip(RoundedCornerShape(9.dp)).background(PanelSoft))
-        Spacer(Modifier.width(13.dp))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
+        .clip(RoundedCornerShape(16.dp)).background(Panel).clickable { onMovie(movie) }.padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        AsyncImage(model = movie.poster, contentDescription = movie.title,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.size(82.dp, 116.dp).clip(RoundedCornerShape(11.dp)).background(PanelSoft))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(movie.title, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            Text(movie.synopsis ?: "Discover this title on OAFLIX.", color = Muted, maxLines = 2, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
-            Text("VIEW DETAILS  →", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+            Text(movie.title, color = White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2)
+            val meta = listOfNotNull(movie.contentRating, movie.runtimeMinutes?.let { "$it min" },
+                movie.genres.firstOrNull()).joinToString("  •  ")
+            if (meta.isNotBlank()) Text(meta, color = Cyan, fontSize = 9.sp,
+                modifier = Modifier.padding(top = 5.dp))
+            Text(movie.synopsis ?: "Discover this title on OAFLIX.", color = Muted,
+                maxLines = 2, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+            Text("EXPLORE TITLE  →", color = Accent, fontSize = 9.sp,
+                fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 9.dp))
         }
+    }
+}
+
+@Composable
+private fun LoginRevealScreen() {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "oaflix-reveal")
+    val glow by transition.animateFloat(
+        initialValue = 0.45f, targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(950, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ), label = "logo-glow"
+    )
+    Box(Modifier.fillMaxSize().background(
+        Brush.radialGradient(listOf(Color(0xFF34205C), Ink), radius = 900f)
+    ), contentAlignment = Alignment.Center) {
+        Text("✦       ·      ✧       ·       ✦", color = Cyan.copy(alpha = glow),
+            fontSize = 24.sp, modifier = Modifier.align(Alignment.Center).offset(y = (-76).dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("OAFLIX", color = White.copy(alpha = glow), fontSize = 48.sp,
+                fontWeight = FontWeight.Black, letterSpacing = 5.sp)
+            Spacer(Modifier.height(12.dp))
+            Text("YOUR NEXT OBSESSION STARTS HERE", color = Cyan,
+                fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        }
+        Text("A NEW WORLD AWAITS", color = Muted, fontSize = 9.sp,
+            letterSpacing = 2.sp, modifier = Modifier.align(Alignment.Center).offset(y = 78.dp))
     }
 }
 
