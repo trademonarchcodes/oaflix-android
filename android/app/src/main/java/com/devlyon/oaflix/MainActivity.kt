@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -455,7 +456,7 @@ class MainActivity : ComponentActivity() {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
                             val wide = maxWidth >= 700.dp
                             Row(Modifier.fillMaxSize()) {
-                                if (wide) Sidebar(selectedTab) {
+                                if (wide) Sidebar(selectedTab, profileAvatar) {
                                     screenBackStack.clear()
                                     selectedTab = it
                                 }
@@ -660,7 +661,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     }
                                     if (!wide) {
-                                        FloatingViewerNavigation(selectedTab) {
+                                        FloatingViewerNavigation(selectedTab, profileAvatar) {
                                             screenBackStack.clear()
                                             selectedTab = it
                                         }
@@ -746,7 +747,7 @@ private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: (
 }
 
 @Composable
-private fun FloatingViewerNavigation(selected: String, onSelect: (String) -> Unit) {
+private fun FloatingViewerNavigation(selected: String, avatarUrl: String, onSelect: (String) -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(Ink).padding(start = 15.dp, end = 15.dp, top = 5.dp, bottom = 10.dp)
             .clip(RoundedCornerShape(42.dp)).background(Color(0xFF292929)).padding(horizontal = 5.dp, vertical = 5.dp),
@@ -762,13 +763,22 @@ private fun FloatingViewerNavigation(selected: String, onSelect: (String) -> Uni
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(when (tab) {
-                    "Home" -> Icons.Filled.Home
-                    "Discover" -> Icons.Filled.Explore
-                    "My List" -> Icons.Filled.Favorite
-                    "Downloads" -> Icons.Filled.Download
-                    else -> Icons.Filled.Person
-                }, contentDescription = tab, tint = if (active) White else Color(0xFFAAAAAA), modifier = Modifier.size(24.dp))
+                if (tab == "Profile" && avatarUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = avatarUrl,
+                        contentDescription = "Profile",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.size(24.dp).clip(CircleShape)
+                    )
+                } else {
+                    Icon(when (tab) {
+                        "Home" -> Icons.Filled.Home
+                        "Discover" -> Icons.Filled.Explore
+                        "My List" -> Icons.Filled.Favorite
+                        "Downloads" -> Icons.Filled.Download
+                        else -> Icons.Filled.Person
+                    }, contentDescription = tab, tint = if (active) White else Color(0xFFAAAAAA), modifier = Modifier.size(24.dp))
+                }
                 Text(tab, color = if (active) White else Color(0xFFB8B8B8),
                     fontSize = 9.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1)
@@ -778,7 +788,7 @@ private fun FloatingViewerNavigation(selected: String, onSelect: (String) -> Uni
 }
 
 @Composable
-private fun Sidebar(selected: String, onSelect: (String) -> Unit) {
+private fun Sidebar(selected: String, avatarUrl: String, onSelect: (String) -> Unit) {
     Column(Modifier.width(224.dp).fillMaxHeight().background(Panel).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 14.dp)) {
             Text("O", color = Accent, fontSize = 36.sp, fontWeight = FontWeight.Black)
@@ -793,13 +803,22 @@ private fun Sidebar(selected: String, onSelect: (String) -> Unit) {
                 .background(if (active) Color(0xFF303030) else Color.Transparent)
                 .clickable { onSelect(tab) }.padding(horizontal = 14.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (tab == "App Updates") Icons.Filled.SystemUpdate else when (tab) {
-                    "Home" -> Icons.Filled.Home
-                    "Discover" -> Icons.Filled.Explore
-                    "My List" -> Icons.Filled.Favorite
-                    "Downloads" -> Icons.Filled.Download
-                    else -> Icons.Filled.Person
-                }, contentDescription = tab, tint = if (active) White else Muted, modifier = Modifier.size(22.dp))
+                if (tab == "Profile" && avatarUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = avatarUrl,
+                        contentDescription = "Profile",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.size(22.dp).clip(CircleShape)
+                    )
+                } else {
+                    Icon(if (tab == "App Updates") Icons.Filled.SystemUpdate else when (tab) {
+                        "Home" -> Icons.Filled.Home
+                        "Discover" -> Icons.Filled.Explore
+                        "My List" -> Icons.Filled.Favorite
+                        "Downloads" -> Icons.Filled.Download
+                        else -> Icons.Filled.Person
+                    }, contentDescription = tab, tint = if (active) White else Muted, modifier = Modifier.size(22.dp))
+                }
                 Spacer(Modifier.width(12.dp))
                 Text(tab, color = if (active) White else Muted,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
