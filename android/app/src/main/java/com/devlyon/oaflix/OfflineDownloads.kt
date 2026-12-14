@@ -49,7 +49,7 @@ class OfflineDownloadManager(context: Context) {
             .setAllowedOverMetered(true)
             .setAllowedOverRoaming(false)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            .setDestinationUri(Uri.fromFile(file))
+            .setDestinationInExternalFilesDir(app, Environment.DIRECTORY_MOVIES, "OAFLIX/${movie.id}.mp4")
         val id = manager.enqueue(request)
         entries.add(OfflineEntry(movie, id, file.absolutePath, System.currentTimeMillis()))
         write(entries)
@@ -65,10 +65,14 @@ class OfflineDownloadManager(context: Context) {
             var status = "Queued"
             var progress = 0
             var exists = false
+            var completedAt = 0L
             cursor?.use {
                 if (it.moveToFirst()) {
                     exists = true
                     val state = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    if (state == DownloadManager.STATUS_SUCCESSFUL) {
+                        completedAt = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP))
+                    }
                     val downloaded = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
                     val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
                     progress = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0
@@ -85,7 +89,9 @@ class OfflineDownloadManager(context: Context) {
                 File(entry.filePath).delete()
                 manager.remove(entry.downloadId)
             } else if (status == "Ready") {
-                val expiry = if (entry.expiresAt == 0L) now + 7L * 24 * 60 * 60 * 1000 else entry.expiresAt
+                val expiry = if (entry.expiresAt == 0L) {
+                    (if (completedAt > 0L) completedAt else now) + 7L * 24 * 60 * 60 * 1000
+                } else entry.expiresAt
                 if (now >= expiry) {
                     File(entry.filePath).delete()
                     manager.remove(entry.downloadId)
