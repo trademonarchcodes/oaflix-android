@@ -86,7 +86,10 @@ class MainActivity : ComponentActivity() {
             DisposableEffect(Unit) { updater.register(); onDispose { updater.unregister() } }
 
             LaunchedEffect(selected?.id) {
-                selected?.id?.let { id -> withContext(Dispatchers.IO) { runCatching { api.recordMovieView(id) } } }
+                selected?.id?.let { id ->
+                    withContext(Dispatchers.IO) { runCatching { api.recordMovieView(id) } }
+                    viewedIds = listOf(id) + viewedIds.filterNot { it == id }
+                }
             }
 
             LaunchedEffect(selectedTab) {
