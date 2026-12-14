@@ -119,28 +119,67 @@ class OaflixApi(context: Context) {
     fun uploadProfileAvatar(context: Context, uri: android.net.Uri): String {
         val token = validAccessToken()
         val userId = currentUserId(token)
-        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Could not read the selected photo.")
-        val bytes = input.use { stream ->
-            val original = android.graphics.BitmapFactory.decodeStream(stream)
-                ?: throw IOException("Choose a valid image.")
-            val scale = minOf(1f, 512f / maxOf(original.width, original.height).toFloat())
-            val resized = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(
-                original, (original.width * scale).toInt().coerceAtLeast(1),
-                (original.height * scale).toInt().coerceAtLeast(1), true
-            ) else original
+        val bitmap = try {
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                android.graphics.ImageDecoder.decodeBitmap(
+                    android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+                ) { decoder, info, _ ->
+                    val width = info.size.width
+                    val height = info.size.height
+                    val scale = minOf(1f, 768f / maxOf(width, height).toFloat())
+                    decoder.setTargetSize(
+                        (width * scale).toInt().coerceAtLeast(1),
+                        (height * scale).toInt().coerceAtLeast(1)
+                    )
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            } else {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, bounds)
+                } ?: throw IOException("Could not read the selected photo.")
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    throw IOException("Choose a valid JPG, PNG or WebP image.")
+                }
+                var sampleSize = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 768) sampleSize *= 2
+                val options = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                }
+                context.contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, options)
+                } ?: throw IOException("Could not read the selected photo.")
+            }
+        } catch (e: Exception) {
+            throw IOException(e.message?.takeIf { it.isNotBlank() }
+                ?: "OAFLIX couldn't process that photo. Please choose another image.")
+        } ?: throw IOException("OAFLIX couldn't process that photo. Please choose another image.")
+
+        val bytes = try {
             java.io.ByteArrayOutputStream().use { output ->
-                resized.compress(android.graphics.Bitmap.CompressFormat.JPEG, 84, output)
-                if (resized !== original) resized.recycle()
-                if (original !== resized) original.recycle()
+                if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, output)) {
+                    throw IOException("Could not prepare the photo for upload.")
+                }
                 output.toByteArray()
             }
+        } finally {
+            bitmap.recycle()
         }
-        if (bytes.size > 4 * 1024 * 1024) throw IOException("That photo is too large. Choose a smaller image.")
+        if (bytes.isEmpty()) throw IOException("The selected photo is empty. Please choose another image.")
+        if (bytes.size > 4 * 1024 * 1024) {
+            throw IOException("That photo is too large after processing. Please choose another image.")
+        }
+
         val path = "$userId/${java.util.UUID.randomUUID()}.jpg"
         val upload = Request.Builder().url("$base/storage/v1/object/profile-avatars/$path")
-            .header("apikey", key).header("Authorization", "Bearer $token")
-            .header("Content-Type", "image/jpeg").header("x-upsert", "false")
-            .put(bytes.toRequestBody("image/jpeg".toMediaType())).build()
+            .header("apikey", key)
+            .header("Authorization", "Bearer $token")
+            .header("Content-Type", "image/jpeg")
+            .header("Cache-Control", "3600")
+            .header("x-upsert", "false")
+            .put(bytes.toRequestBody("image/jpeg".toMediaType()))
+            .build()
         execute(upload)
         return "$base/storage/v1/object/public/profile-avatars/$path"
     }
