@@ -163,6 +163,13 @@ class OaflixApi(context: Context) {
         val email = currentUserEmail() ?: throw IOException("Account email unavailable.")
         signIn(email, password)
     }
+    fun deleteAccount(currentPassword: String) {
+        reauthenticate(currentPassword)
+        val token = validAccessToken()
+        val body = "{}".toRequestBody("application/json".toMediaType())
+        execute(request("/functions/v1/delete-account", token).post(body).build())
+        signOut()
+    }
 
     fun signOut() { prefs.edit().clear().apply() }
 
