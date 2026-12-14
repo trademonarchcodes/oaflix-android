@@ -271,6 +271,7 @@ class MainActivity : ComponentActivity() {
                                         onUpdates = { selectedTab = "App Updates" },
                                         onSignOut = { api.signOut(); signedIn = false; selected = null }
                                     )
+                                    Box(Modifier.weight(1f).fillMaxWidth()) {
                                     when (selectedTab) {
                                         "Home" -> HomeScreen(
                                             movies, movies.filter { it.id in watchPositions.keys }, watchPositions,
@@ -329,6 +330,7 @@ class MainActivity : ComponentActivity() {
                                             updater.checkAndDownload()
                                         })
                                         else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, busy, error, { selected = it }, { selectedTab = "Discover" })
+                                    }
                                     }
                                     if (!wide) {
                                         NavigationBar(containerColor = Panel, contentColor = White) {
