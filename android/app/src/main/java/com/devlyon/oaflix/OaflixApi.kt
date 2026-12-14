@@ -83,6 +83,17 @@ class OaflixApi(context: Context) {
         }
     }
 
+    fun currentRole(): String {
+        val token = prefs.getString("access_token", null) ?: return "viewer"
+        val userJson = execute(request("/auth/v1/user", token).get().build())
+        val user = gson.fromJson(userJson, Map::class.java)
+        val userId = user["id"]?.toString() ?: return "viewer"
+        val rolesJson = execute(request("/rest/v1/user_roles?select=role&user_id=eq.$userId", token).get().build())
+        val roles = gson.fromJson(rolesJson, List::class.java)
+        val row = roles.firstOrNull() as? Map<*, *>
+        return row?.get("role")?.toString()?.lowercase() ?: "viewer"
+    }
+
     fun signOut() { prefs.edit().clear().apply() }
 
     private fun signedStorageUrl(path: String, token: String, expiresIn: Int = 21600): String {
