@@ -79,18 +79,41 @@ class OaflixApi(context: Context) {
 
     fun signOut() { prefs.edit().clear().apply() }
 
+    private fun signedStorageUrl(path: String, token: String, expiresIn: Int = 21600): String {
+        val encodedPath = path.trim('/').split('/').joinToString("/") {
+            java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20")
+        }
+        val body = gson.toJson(mapOf("expiresIn" to expiresIn))
+            .toRequestBody("application/json".toMediaType())
+        val json = execute(request("/storage/v1/object/sign/oaflix-media/$encodedPath", token).post(body).build())
+        val data = gson.fromJson(json, Map::class.java)
+        val signed = data["signedURL"]?.toString() ?: throw IOException("Could not prepare this video for playback.")
+        return if (signed.startsWith("https://") || signed.startsWith("http://")) signed
+            else "${base}/storage/v1/${signed.trimStart('/')}"
+    }
+
     fun movies(): List<Movie> {
         val expiresAt = prefs.getLong("expires_at", 0L)
         if (expiresAt > 0 && expiresAt <= System.currentTimeMillis() / 1000 + 60) refreshSession()
-        val token = prefs.getString("access_token", null)
-        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,video_url&is_published=eq.true&order=created_at.desc"
+        val token = prefs.getString("access_token", null) ?: throw IOException("Please sign in again.")
+        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path&is_published=eq.true&order=created_at.desc"
         val json = execute(request(path, token).get().build())
         val type = object : TypeToken<List<Map<String, Any?>>>() {}.type
         val rows: List<Map<String, Any?>> = gson.fromJson(json, type)
         return rows.mapNotNull { row ->
             val id = row["id"]?.toString() ?: return@mapNotNull null
-            Movie(id, row["title"]?.toString() ?: "Untitled", row["synopsis"]?.toString(),
-                row["poster_url"]?.toString(), row["video_url"]?.toString())
+            val posterPath = row["poster_path"]?.toString().orEmpty()
+            val poster = if (posterPath.isNotBlank()) runCatching { signedStorageUrl(posterPath, token) }.getOrNull()
+                else row["poster_url"]?.toString()
+            val videoPath = row["video_path"]?.toString().orEmpty()
+            val rawVideo = row["video_url"]?.toString().orEmpty()
+            val video = when {
+                videoPath.isNotBlank() -> runCatching { signedStorageUrl(videoPath, token) }.getOrNull()
+                rawVideo.startsWith("https://") || rawVideo.startsWith("http://") -> rawVideo
+                rawVideo.isNotBlank() -> runCatching { signedStorageUrl(rawVideo, token) }.getOrNull()
+                else -> null
+            }
+            Movie(id, row["title"]?.toString() ?: "Untitled", row["synopsis"]?.toString(), poster, video)
         }
     }
 }
