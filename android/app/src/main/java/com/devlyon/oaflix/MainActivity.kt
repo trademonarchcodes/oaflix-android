@@ -97,6 +97,12 @@ class MainActivity : ComponentActivity() {
             }
             fun goBack() {
                 if (selected != null) { selected = null; playingTrailer = false; return }
+                // Profile sections always return directly to the Profile page.
+                if (selectedTab in listOf("Account", "History", "App Settings", "App Updates", "Help")) {
+                    selectedTab = "Profile"
+                    screenBackStack.clear()
+                    return
+                }
                 if (screenBackStack.isNotEmpty()) selectedTab = screenBackStack.removeAt(screenBackStack.lastIndex)
                 else if (selectedTab != "Home") selectedTab = "Home"
             }
