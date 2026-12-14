@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
                 selected?.id?.let { id ->
                     withContext(Dispatchers.IO) { runCatching { api.recordMovieView(id) } }
                     viewedIds = listOf(id) + viewedIds.filterNot { it == id }
+                    viewedDates = withContext(Dispatchers.IO) { runCatching { api.viewedMovieDates() }.getOrDefault(viewedDates) }
                 }
             }
 
@@ -437,13 +438,14 @@ class MainActivity : ComponentActivity() {
                                             }, busy, featureMessage)
                                         "History" -> WatchHistoryScreen(
                                             viewedIds.mapNotNull { id -> movies.firstOrNull { it.id == id } },
-                                            watchPositions,
+                                            watchPositions, viewedDates,
                                             onMovie = { selected = it },
                                             onRemove = { movie ->
                                                 lifecycleScope.launch {
                                                     try {
                                                         withContext(Dispatchers.IO) { api.removeMovieViews(movie.id) }
                                                         viewedIds = viewedIds.filterNot { it == movie.id }
+                                                        viewedDates = viewedDates - movie.id
                                                         watchPositions = watchPositions - movie.id
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not remove this title." }
                                                 }
@@ -453,6 +455,7 @@ class MainActivity : ComponentActivity() {
                                                     try {
                                                         withContext(Dispatchers.IO) { api.clearMovieViews() }
                                                         viewedIds = emptyList()
+                                                        viewedDates = emptyMap()
                                                         watchPositions = emptyMap()
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not clear watch history." }
                                                 }
@@ -1085,7 +1088,7 @@ private fun ProfileAction(title: String, description: String, mark: String, onCl
 
 @Composable
 private fun WatchHistoryScreen(
-    movies: List<Movie>, positions: Map<String, Long>, onMovie: (Movie) -> Unit,
+    movies: List<Movie>, positions: Map<String, Long>, viewedDates: Map<String, String>, onMovie: (Movie) -> Unit,
     onRemove: (Movie) -> Unit, onClear: () -> Unit
 ) {
     var confirmClear by remember { mutableStateOf(false) }
@@ -1105,7 +1108,13 @@ private fun WatchHistoryScreen(
                     Column(Modifier.weight(1f).padding(horizontal = 11.dp)) {
                         Text(movie.title, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         val p = positions[movie.id] ?: 0L
-                        Text(if (p > 0L) "Continue watching" else "Recently opened", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                        val watched = viewedDates[movie.id]?.let { raw ->
+                            runCatching {
+                                java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy")
+                                    .withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.parse(raw))
+                            }.getOrNull()
+                        }
+                        Text(watched?.let { "Last watched $it" } ?: "Recently opened", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
                         if (p > 0L && movie.runtimeMinutes != null) {
                             val duration = movie.runtimeMinutes * 60_000L
                             LinearProgressIndicator(progress = { (p.toFloat() / duration).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth().padding(top = 7.dp), color = Accent)
