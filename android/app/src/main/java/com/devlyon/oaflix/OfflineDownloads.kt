@@ -38,8 +38,12 @@ class OfflineDownloadManager(context: Context) {
         if (url.isBlank()) return "This title is not available to download yet."
         val entries = read()
         if (entries.any { it.movie.id == movie.id }) return "This title is already in your downloads."
-        val dir = app.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
-            ?: return "Device storage is unavailable."
+        val volumes = app.getExternalFilesDirs(Environment.DIRECTORY_MOVIES)
+            .filterNotNull().filter { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }
+        val wantsSd = prefs.getString("download_storage", "Phone Storage") == "SD Card"
+        val dir = if (wantsSd) volumes.firstOrNull { Environment.isExternalStorageRemovable(it) }
+            else volumes.firstOrNull { !Environment.isExternalStorageRemovable(it) }
+        if (dir == null) return if (wantsSd) "SD card is unavailable. Choose Phone Storage in App Settings." else "Phone storage is unavailable."
         val folder = File(dir, "OAFLIX").apply { mkdirs() }
         val file = File(folder, "${movie.id}.mp4")
         val request = DownloadManager.Request(Uri.parse(url))
@@ -49,7 +53,7 @@ class OfflineDownloadManager(context: Context) {
             .setAllowedOverMetered(!app.getSharedPreferences("oaflix_viewer_settings", Context.MODE_PRIVATE).getBoolean("wifi_only", true))
             .setAllowedOverRoaming(false)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            .setDestinationInExternalFilesDir(app, Environment.DIRECTORY_MOVIES, "OAFLIX/${movie.id}.mp4")
+            .setDestinationUri(Uri.fromFile(file))
         val id = manager.enqueue(request)
         entries.add(OfflineEntry(movie, id, file.absolutePath, System.currentTimeMillis()))
         write(entries)
