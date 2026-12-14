@@ -387,7 +387,54 @@ class MainActivity : ComponentActivity() {
                                             { navigateTo("App Updates") },
                                             { showSignOutDialog = true }
                                         )
-                                        "Account" -> AccountScreen(accountEmail) { goBack() }
+                                        "Edit Profile" -> EditProfileScreen(
+                                            profileName, profileAvatar, { goBack() },
+                                            { uri ->
+                                                lifecycleScope.launch {
+                                                    busy = true
+                                                    try {
+                                                        val url = withContext(Dispatchers.IO) { api.uploadProfileAvatar(this@MainActivity, uri) }
+                                                        withContext(Dispatchers.IO) { api.saveProfile(profileName, url) }
+                                                        profileAvatar = url
+                                                        featureMessage = "Profile photo updated."
+                                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not upload profile photo." }
+                                                    busy = false
+                                                }
+                                            },
+                                            { name ->
+                                                lifecycleScope.launch {
+                                                    busy = true
+                                                    try {
+                                                        withContext(Dispatchers.IO) { api.saveProfile(name, null) }
+                                                        profileName = name.trim()
+                                                        goBack()
+                                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not save profile." }
+                                                    busy = false
+                                                }
+                                            }, busy
+                                        )
+                                        "Account" -> AccountScreen(accountEmail, accountCreatedAt, { goBack() },
+                                            { current, next ->
+                                                lifecycleScope.launch {
+                                                    busy = true
+                                                    try {
+                                                        withContext(Dispatchers.IO) { api.changeEmail(current, next) }
+                                                        accountEmail = next.trim()
+                                                        featureMessage = "Confirmation email sent. Verify the new address to complete the change."
+                                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not update email." }
+                                                    busy = false
+                                                }
+                                            },
+                                            { current, next ->
+                                                lifecycleScope.launch {
+                                                    busy = true
+                                                    try {
+                                                        withContext(Dispatchers.IO) { api.changePassword(current, next) }
+                                                        featureMessage = "Password updated successfully."
+                                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not update password." }
+                                                    busy = false
+                                                }
+                                            }, busy, featureMessage)
                                         "History" -> WatchHistoryScreen(
                                             viewedIds.mapNotNull { id -> movies.firstOrNull { it.id == id } },
                                             watchPositions,
