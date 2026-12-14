@@ -413,7 +413,7 @@ class MainActivity : ComponentActivity() {
                                                     try {
                                                         val url = withContext(Dispatchers.IO) { api.uploadProfileAvatar(this@MainActivity, uri) }
                                                         withContext(Dispatchers.IO) { api.saveProfile(profileName, url) }
-                                                        profileAvatar = url
+                                                        profileAvatar = "$url?updated=${System.currentTimeMillis()}"
                                                         featureMessage = "Profile photo updated."
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not upload profile photo." }
                                                     busy = false
@@ -639,7 +639,13 @@ private fun Sidebar(selected: String, onSelect: (String) -> Unit) {
                 .background(if (active) Color(0xFF303030) else Color.Transparent)
                 .clickable { onSelect(tab) }.padding(horizontal = 14.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(tabMarks[tab] ?: "↻", color = if (active) White else Muted, fontSize = 19.sp)
+                Icon(if (tab == "App Updates") Icons.Filled.SystemUpdate else when (tab) {
+                    "Home" -> Icons.Filled.Home
+                    "Discover" -> Icons.Filled.Explore
+                    "My List" -> Icons.Filled.Favorite
+                    "Downloads" -> Icons.Filled.Download
+                    else -> Icons.Filled.Person
+                }, contentDescription = tab, tint = if (active) White else Muted, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(12.dp))
                 Text(tab, color = if (active) White else Muted,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
@@ -1033,7 +1039,7 @@ private fun ProfileScreen(email: String, displayName: String, avatarUrl: String,
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(112.dp).clip(RoundedCornerShape(25.dp)).background(Color(0xFF303030)),
                     contentAlignment = Alignment.Center) {
-                    if (avatarUrl.isNotBlank()) AsyncImage(model = avatarUrl, contentDescription = "Profile photo", modifier = Modifier.fillMaxSize())
+                    if (avatarUrl.isNotBlank()) AsyncImage(model = avatarUrl, contentDescription = "Profile photo", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                     else Text("☺", color = White, fontSize = 66.sp, fontWeight = FontWeight.Light)
                 }
                 Text(displayName.ifBlank { "OAFLIX Viewer" }, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
@@ -1049,7 +1055,7 @@ private fun ProfileScreen(email: String, displayName: String, avatarUrl: String,
                 .background(Color(0xFF242424)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).clip(RoundedCornerShape(11.dp)).background(Color(0xFF303030)),
                     contentAlignment = Alignment.Center) {
-                    if (avatarUrl.isNotBlank()) AsyncImage(model = avatarUrl, contentDescription = null, modifier = Modifier.fillMaxSize())
+                    if (avatarUrl.isNotBlank()) AsyncImage(model = avatarUrl, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                     else Text("☺", color = White, fontSize = 30.sp)
                 }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -1079,7 +1085,7 @@ private fun EditProfileScreen(
     onPickPhoto: (Uri) -> Unit, onSave: (String) -> Unit, busy: Boolean
 ) {
     var name by remember(displayName) { mutableStateOf(displayName) }
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let(onPickPhoto)
     }
     Column(Modifier.fillMaxSize().padding(20.dp)) {
@@ -1091,7 +1097,7 @@ private fun EditProfileScreen(
                 else Text("☺", color = White, fontSize = 64.sp)
             }
         }
-        OutlinedButton(onClick = { photoPicker.launch("image/*") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("CHOOSE PROFILE PHOTO") }
+        OutlinedButton(onClick = { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("CHOOSE PROFILE PHOTO") }
         Text("Images are resized and compressed before upload.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
         OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 22.dp))
         Button(onClick = { onSave(name) }, enabled = !busy && name.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 18.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text(if (busy) "SAVING…" else "SAVE PROFILE") }
