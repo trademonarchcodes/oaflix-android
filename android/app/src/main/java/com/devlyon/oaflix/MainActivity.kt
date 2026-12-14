@@ -84,6 +84,20 @@ class MainActivity : ComponentActivity() {
             } }
             DisposableEffect(Unit) { updater.register(); onDispose { updater.unregister() } }
 
+            LaunchedEffect(selectedTab) {
+                if (selectedTab == "Downloads" && signedIn) {
+                    while (true) {
+                        offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
+                        offlineUris = offlineEntries.filter { it.status == "Ready" }
+                            .mapNotNull { entry ->
+                                withContext(Dispatchers.IO) { offlineManager.localUri(entry.movie.id) }
+                                    ?.let { entry.movie.id to it }
+                            }.toMap()
+                        delay(2000)
+                    }
+                }
+            }
+
             LaunchedEffect(signedIn) {
                 if (signedIn) {
                     busy = true
@@ -180,6 +194,7 @@ class MainActivity : ComponentActivity() {
                             movie = selected!!, player = player,
                             isLiked = selected!!.id in likedIds,
                             downloadStatus = offlineEntries.firstOrNull { it.movie.id == selected!!.id }?.status,
+                            message = featureMessage,
                             onToggleLike = {
                                 val target = selected!!
                                 val next = target.id !in likedIds
@@ -251,7 +266,7 @@ class MainActivity : ComponentActivity() {
                                             updateMessage = "Checking the official OAFLIX release…"
                                             updater.checkAndDownload()
                                         })
-                                        else -> HomeScreen(movies, busy, error, { selected = it }, { selectedTab = "Discover" })
+                                        else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, busy, error, { selected = it }, { selectedTab = "Discover" })
                                     }
                                     if (!wide) {
                                         NavigationBar(containerColor = Panel, contentColor = White) {
@@ -446,7 +461,7 @@ private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String)
     }
 }@Composable
 private fun MovieDetail(
-    movie: Movie, player: ExoPlayer?, isLiked: Boolean, downloadStatus: String?,
+    movie: Movie, player: ExoPlayer?, isLiked: Boolean, downloadStatus: String?, message: String,
     onToggleLike: () -> Unit, onDownload: () -> Unit, onBack: () -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
@@ -475,6 +490,7 @@ private fun MovieDetail(
                         Text(downloadStatus ?: "↓  DOWNLOAD")
                     }
                 }
+                if (message.isNotBlank()) Text(message, color = Cyan, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                 if (player == null) Text("This title is not available to stream yet.", color = Muted, modifier = Modifier.padding(top = 18.dp))
                 else {
                     AndroidView(factory = { context -> PlayerView(context).apply {
