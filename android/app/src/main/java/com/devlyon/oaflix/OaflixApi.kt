@@ -224,7 +224,7 @@ class OaflixApi(context: Context) {
         val path = "/rest/v1/movie_views?select=movie_id,created_at&user_id=eq.$userId&order=created_at.desc"
         val rows: List<Map<String, Any?>> = gson.fromJson(execute(request(path, token).get().build()),
             object : TypeToken<List<Map<String, Any?>>>() {}.type)
-        return rows.mapNotNull { row ->
+        return rows.distinctBy { it["movie_id"]?.toString() }.mapNotNull { row ->
             val id = row["movie_id"]?.toString() ?: return@mapNotNull null
             val date = row["created_at"]?.toString() ?: return@mapNotNull null
             id to date
