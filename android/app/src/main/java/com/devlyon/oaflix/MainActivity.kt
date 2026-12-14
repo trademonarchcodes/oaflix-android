@@ -1116,7 +1116,7 @@ private fun EditProfileScreen(
         uri?.let(onPickPhoto)
     }
     Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("‹  BACK", color = White, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 8.dp))
+        Row(Modifier.clickable(onClick = onBack).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = White); Text("BACK", color = White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 7.dp)) }
         Text("Edit Profile", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 16.dp))
         Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.size(116.dp).clip(RoundedCornerShape(26.dp)).background(PanelSoft), contentAlignment = Alignment.Center) {
