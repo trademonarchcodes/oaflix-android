@@ -35,7 +35,8 @@ import kotlinx.coroutines.withContext
 private val Ink = Color(0xFF080A12)
 private val Panel = Color(0xFF141827)
 private val PanelSoft = Color(0xFF1B2233)
-private val Accent = Color(0xFFE5093B)
+private val Accent = Color(0xFF9A42FF)
+private val Cyan = Color(0xFF19D9F2)
 private val Muted = Color(0xFF9CA7BB)
 private val White = Color(0xFFF8F9FC)
 
@@ -100,7 +101,7 @@ class MainActivity : ComponentActivity() {
 
             MaterialTheme(colorScheme = darkColorScheme(
                 background = Ink, surface = Panel, surfaceVariant = PanelSoft,
-                primary = Accent, secondary = Color(0xFFB9C7E4),
+                primary = Accent, secondary = Cyan,
                 onBackground = White, onSurface = White
             )) {
                 Surface(Modifier.fillMaxSize(), color = Ink) {
@@ -204,7 +205,7 @@ private fun AuthScreen(
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF10192B), Ink)))) {
         Column(Modifier.fillMaxWidth().widthIn(max = 440.dp).align(Alignment.Center).padding(horizontal = 28.dp), verticalArrangement = Arrangement.Center) {
             androidx.compose.foundation.Image(painterResource(R.drawable.oaflix_logo), "OAFLIX", Modifier.height(86.dp).width(220.dp))
-            Text("YOUR NEXT OBSESSION STARTS HERE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+            Text("YOUR NEXT OBSESSION STARTS HERE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
             Spacer(Modifier.height(34.dp))
             Text(if (creatingAccount) "Enter a new world." else "Welcome back.", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = White)
             Text(if (creatingAccount) "Create your free OAFLIX account." else "Your next obsession is waiting.", color = Muted, modifier = Modifier.padding(top = 6.dp))
@@ -264,7 +265,7 @@ private fun HomeScreen(movies: List<Movie>, busy: Boolean, error: String, onMovi
         item {
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 230.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF25395D), Color(0xFF111827), Color(0xFF43162D))))) {
                 Column(Modifier.align(Alignment.BottomStart).padding(22.dp)) {
-                    Text("OAFLIX SPOTLIGHT", color = Color(0xFFFFB7C6), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Text("OAFLIX SPOTLIGHT", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Text("A NEW WORLD\nAWAITS.", fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Black, color = White)
                     Text("Find your next universe.", color = Color(0xFFD5DCEC), modifier = Modifier.padding(top = 6.dp))
                     Text("EXPLORE NOW  →", color = White, fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.padding(top = 18.dp).clip(RoundedCornerShape(10.dp)).background(Accent).clickable(onClick = onDiscover).padding(horizontal = 16.dp, vertical = 11.dp))
