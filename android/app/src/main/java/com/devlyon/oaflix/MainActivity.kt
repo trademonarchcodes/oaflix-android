@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
             var featureMessage by remember { mutableStateOf("") }
             val offlineManager = remember { OfflineDownloadManager(this@MainActivity) }
             var selected by remember { mutableStateOf<Movie?>(null) }
+            var playingTrailer by remember { mutableStateOf(false) }
             var query by remember { mutableStateOf("") }
             var selectedTab by remember { mutableStateOf("Home") }
             var updateMessage by remember { mutableStateOf("Check for the latest official OAFLIX release.") }
@@ -94,6 +95,7 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(selected?.id) {
+                playingTrailer = false
                 selected?.id?.let { id ->
                     withContext(Dispatchers.IO) { runCatching { api.recordMovieView(id) } }
                     viewedIds = listOf(id) + viewedIds.filterNot { it == id }
@@ -139,7 +141,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val videoUrl = selected?.let { offlineUris[it.id]?.toString() ?: it.video ?: it.trailer }
+            val videoUrl = selected?.let { movie ->
+                if (playingTrailer) movie.trailer else offlineUris[movie.id]?.toString() ?: movie.video
+            }
             val player = remember(videoUrl) {
                 if (videoUrl.isNullOrBlank()) null else ExoPlayer.Builder(this@MainActivity).build().apply {
                     setMediaItem(MediaItem.fromUri(videoUrl))
@@ -239,6 +243,7 @@ class MainActivity : ComponentActivity() {
                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not update My List." }
                                 }
                             },
+                            onPlayTrailer = { playingTrailer = true },
                             onDownload = {
                                 val target = selected!!
                                 lifecycleScope.launch {
@@ -249,7 +254,7 @@ class MainActivity : ComponentActivity() {
                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not start download." }
                                 }
                             },
-                            onBack = { selected = null }
+                            onBack = { selected = null; playingTrailer = false }
                         )
                     } else {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -266,7 +271,14 @@ class MainActivity : ComponentActivity() {
                                             movies, movies.filter { it.id in watchPositions.keys }, watchPositions,
                                             busy, error, { selected = it }, { selectedTab = "Discover" }
                                         )
-                                        "Discover" -> DiscoverScreen(movies, query, { query = it }, { selected = it })
+                                        "Discover" -> DiscoverScreen(movies, query, { query = it }, { selected = it }, {
+                                             lifecycleScope.launch {
+                                                 busy = true
+                                                 try { movies = withContext(Dispatchers.IO) { api.movies() }; error = "" }
+                                                 catch (e: Exception) { error = e.message ?: "Could not refresh the catalogue." }
+                                                 busy = false
+                                             }
+                                         }, busy)
                                         "My List" -> MovieCollectionScreen(
                                             "My List", movies.filter { it.id in likedIds },
                                             { selected = it }, emptyText = "Save a film with the ♡ button and it will appear here."
@@ -586,7 +598,7 @@ private fun LoginRevealScreen() {
 }
 
 @Composable
-private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String) -> Unit, onMovie: (Movie) -> Unit) {
+private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String) -> Unit, onMovie: (Movie) -> Unit, onRefresh: () -> Unit, refreshing: Boolean) {
     var genre by remember { mutableStateOf("All") }
     val genres = listOf("All") + movies.flatMap { it.genres }.distinct().sorted()
     val filtered = movies.filter { movie ->
@@ -597,8 +609,16 @@ private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String)
             movie.cast.any { it.contains(query, true) })
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Text("Discover", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 14.dp))
-        Text("Find something extraordinary.", color = Muted, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Discover", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Find something extraordinary.", color = Muted, modifier = Modifier.padding(top = 4.dp))
+            }
+            TextButton(onClick = onRefresh, enabled = !refreshing) {
+                Text(if (refreshing) "SYNCING…" else "REFRESH", color = Cyan, fontSize = 10.sp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         OutlinedTextField(query, onQuery, modifier = Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text("Search titles, cast or directors") }, shape = RoundedCornerShape(14.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
@@ -616,7 +636,7 @@ private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String)
 }@Composable
 private fun MovieDetail(
     movie: Movie, player: ExoPlayer?, isLiked: Boolean, downloadStatus: String?, message: String,
-    onToggleLike: () -> Unit, onDownload: () -> Unit, onBack: () -> Unit
+    onToggleLike: () -> Unit, onPlayTrailer: () -> Unit, onDownload: () -> Unit, onBack: () -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
         item {
@@ -635,6 +655,12 @@ private fun MovieDetail(
                 Text(movie.synopsis ?: "Discover this title on OAFLIX.", color = Muted, modifier = Modifier.padding(top = 12.dp))
                 if (!movie.director.isNullOrBlank()) Text("Director  ${movie.director}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                 if (movie.cast.isNotEmpty()) Text("Starring  ${movie.cast.joinToString(", ")}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                if (!movie.trailer.isNullOrBlank()) {
+                    OutlinedButton(onClick = onPlayTrailer, modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)) {
+                        Text("▶  WATCH TRAILER", fontWeight = FontWeight.Bold)
+                    }
+                }
                 Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = onToggleLike, modifier = Modifier.weight(1f)) {
                         Text(if (isLiked) "♥  IN MY LIST" else "♡  MY LIST")
