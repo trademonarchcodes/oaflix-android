@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
             var playingTrailer by remember { mutableStateOf(false) }
             var query by remember { mutableStateOf("") }
             var selectedTab by remember { mutableStateOf("Home") }
+            var showSignOutDialog by remember { mutableStateOf(false) }
             val screenBackStack = remember { mutableStateListOf<String>() }
             fun navigateTo(screen: String) {
                 if (screen == selectedTab) return
@@ -351,15 +352,35 @@ class MainActivity : ComponentActivity() {
                                             { navigateTo("App Updates") },
                                             { navigateTo("History") },
                                             { navigateTo("Account") },
-                                            { api.signOut(); signedIn = false }
+                                            { navigateTo("Help") },
+                                            { showSignOutDialog = true }
                                         )
                                         "Account" -> AccountScreen(accountEmail) { goBack() }
-                                        "History" -> MovieCollectionScreen(
-                                            "Watch history",
+                                        "History" -> WatchHistoryScreen(
                                             viewedIds.mapNotNull { id -> movies.firstOrNull { it.id == id } },
-                                            { selected = it },
-                                            emptyText = "Movies you open will appear here."
+                                            watchPositions,
+                                            onMovie = { selected = it },
+                                            onRemove = { movie ->
+                                                lifecycleScope.launch {
+                                                    try {
+                                                        withContext(Dispatchers.IO) { api.removeMovieViews(movie.id) }
+                                                        viewedIds = viewedIds.filterNot { it == movie.id }
+                                                        watchPositions = watchPositions - movie.id
+                                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not remove this title." }
+                                                }
+                                            },
+                                            onClear = {
+                                                lifecycleScope.launch {
+                                                    try {
+                                                        withContext(Dispatchers.IO) { api.clearMovieViews() }
+                                                        viewedIds = emptyList()
+                                                        watchPositions = emptyMap()
+                                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not clear watch history." }
+                                                }
+                                            }
                                         )
+                                        "Help" -> HelpSupportScreen()
+                                        "App Settings" -> AppSettingsScreen()
                                         "App Updates" -> UpdatesScreen(updateMessage, checkingUpdate, {
                                             checkingUpdate = true
                                             updateMessage = "Checking the official OAFLIX release…"
@@ -875,7 +896,7 @@ private fun DownloadsScreen(
 }
 
 @Composable
-private fun ProfileScreen(onUpdates: () -> Unit, onHistory: () -> Unit, onAccount: () -> Unit, onSignOut: () -> Unit) {
+private fun ProfileScreen(onUpdates: () -> Unit, onHistory: () -> Unit, onAccount: () -> Unit, onHelp: () -> Unit, onSignOut: () -> Unit) {
     val context = LocalContext.current
     LazyColumn(
         Modifier.fillMaxSize().background(Ink),
@@ -913,14 +934,7 @@ private fun ProfileScreen(onUpdates: () -> Unit, onHistory: () -> Unit, onAccoun
         item { ProfileAction("App Settings", "Updates and app information", "⚙", onUpdates) }
         item { ProfileAction("Account", "View your OAFLIX account details", "◉", onAccount) }
         item { ProfileAction("Watch History", "Find titles you've recently opened", "◷", onHistory) }
-        item { ProfileAction("Help", "Contact oaflixofficial@gmail.com", "?", {
-            runCatching {
-                context.startActivity(android.content.Intent(
-                    android.content.Intent.ACTION_SENDTO,
-                    Uri.parse("mailto:oaflixofficial@gmail.com")
-                ))
-            }
-        }) }
+        item { ProfileAction("Help & Support", "Email, WhatsApp and X support", "?", onHelp) }
         item { ProfileAction("Sign Out", "Sign out of this device", "↗", onSignOut) }
         item {
             Text("OAFLIX  •  VERSION ${BuildConfig.VERSION_NAME}\nDeveloped by DEVLYON",
@@ -947,6 +961,140 @@ private fun ProfileAction(title: String, description: String, mark: String, onCl
 }
 
 @Composable
+@Composable
+private fun WatchHistoryScreen(
+    movies: List<Movie>, positions: Map<String, Long>, onMovie: (Movie) -> Unit,
+    onRemove: (Movie) -> Unit, onClear: () -> Unit
+) {
+    var confirmClear by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 17.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Watch History", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+                Text("${movies.size} recently opened titles", color = Muted, fontSize = 11.sp)
+            }
+            TextButton(onClick = { confirmClear = true }, enabled = movies.isNotEmpty()) { Text("CLEAR ALL", color = Accent) }
+        }
+        if (movies.isEmpty()) Text("Movies you open will appear here.", color = Muted, modifier = Modifier.padding(top = 20.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+            items(movies, key = { it.id }) { movie ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Panel).clickable { onMovie(movie) }.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AsyncImage(model = movie.poster, contentDescription = movie.title, modifier = Modifier.size(62.dp, 88.dp).clip(RoundedCornerShape(7.dp)))
+                    Column(Modifier.weight(1f).padding(horizontal = 11.dp)) {
+                        Text(movie.title, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        val p = positions[movie.id] ?: 0L
+                        Text(if (p > 0L) "Continue watching" else "Recently opened", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                        if (p > 0L && movie.runtimeMinutes != null) {
+                            val duration = movie.runtimeMinutes * 60_000L
+                            LinearProgressIndicator(progress = { (p.toFloat() / duration).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth().padding(top = 7.dp), color = Accent)
+                        }
+                        Text("RESUME  →", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    TextButton(onClick = { onRemove(movie) }) { Text("REMOVE", color = Muted, fontSize = 9.sp) }
+                }
+            }
+        }
+    }
+    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
+        title = { Text("Clear watch history?") },
+        text = { Text("This removes your viewing history and saved progress from your OAFLIX account. This cannot be undone.") },
+        confirmButton = { TextButton(onClick = { confirmClear = false; onClear() }) { Text("CLEAR HISTORY", color = Accent) } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("CANCEL") } })
+}
+
+@Composable
+private fun AppSettingsScreen() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("oaflix_viewer_settings", android.content.Context.MODE_PRIVATE) }
+    var videoQuality by remember { mutableStateOf(prefs.getString("video_quality", "Auto") ?: "Auto") }
+    var downloadQuality by remember { mutableStateOf(prefs.getString("download_quality", "Standard") ?: "Standard") }
+    var autoplay by remember { mutableStateOf(prefs.getBoolean("autoplay", true)) }
+    var wifiOnly by remember { mutableStateOf(prefs.getBoolean("wifi_only", true)) }
+    var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Text("App Settings", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Your viewing and download preferences", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
+        Text("PLAYBACK", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        SettingChoice("Video quality", videoQuality, listOf("Auto", "Data Saver", "Standard", "High")) {
+            videoQuality = it; prefs.edit().putString("video_quality", it).apply()
+        }
+        SettingToggle("Autoplay next title", "Play the next available episode when supported.", autoplay) {
+            autoplay = it; prefs.edit().putBoolean("autoplay", it).apply()
+        }
+        Text("DOWNLOADS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 20.dp))
+        SettingChoice("Download quality", downloadQuality, listOf("Standard", "High")) {
+            downloadQuality = it; prefs.edit().putString("download_quality", it).apply()
+        }
+        SettingToggle("Wi-Fi only", "Prevent downloads over mobile data.", wifiOnly) {
+            wifiOnly = it; prefs.edit().putBoolean("wifi_only", it).apply()
+        }
+        Text("NOTIFICATIONS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 20.dp))
+        SettingToggle("App notifications", "Allow OAFLIX notification preferences.", notifications) {
+            notifications = it; prefs.edit().putBoolean("notifications", it).apply()
+        }
+        Text("Storage management", color = White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 22.dp))
+        Text("Manage individual offline titles from the Downloads tab. Downloads expire seven days after completion.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+        Text("Preferences are saved on this device.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 20.dp))
+    }
+}
+
+@Composable
+private fun SettingChoice(title: String, selected: String, options: List<String>, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable { expanded = true }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = White, modifier = Modifier.weight(1f))
+            Text("$selected  ▾", color = Muted, fontSize = 12.sp)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(option); expanded = false }) }
+        }
+    }
+    HorizontalDivider(color = PanelSoft)
+}
+
+@Composable
+private fun SettingToggle(title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(description, color = Muted, fontSize = 10.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun HelpSupportScreen() {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Text("Help & Support", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+        Text("We're here to help with your OAFLIX experience.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp, bottom = 22.dp))
+        Text("CONTACT OAFLIX", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        SupportAction("Email", "oaflixofficial@gmail.com") {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, Uri.parse("mailto:oaflixofficial@gmail.com")))
+        }
+        SupportAction("WhatsApp", "+234 913 542 4851") {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://wa.me/2349135424851")))
+        }
+        SupportAction("X", "@watchOAFLIX") {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://x.com/watchOAFLIX")))
+        }
+        Text("QUICK HELP", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
+        listOf("Can't sign in? Use Forgot password on the sign-in screen.", "Playback issue? Check your connection and try again.", "Download issue? Check available storage and your Wi-Fi setting.", "Account issue? Contact support using one of the channels above.").forEach {
+            Text("•  $it", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 7.dp))
+        }
+    }
+}
+
+@Composable
+private fun SupportAction(title: String, detail: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(10.dp)).background(Panel).clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text(title, color = White, fontWeight = FontWeight.Bold); Text(detail, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp)) }
+        Text("OPEN  →", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
 private fun AccountScreen(email: String, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("‹  BACK", color = White, fontWeight = FontWeight.Bold,
