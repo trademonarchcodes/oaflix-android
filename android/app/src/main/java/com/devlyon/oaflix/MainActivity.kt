@@ -378,6 +378,8 @@ class MainActivity : ComponentActivity() {
                                             }
                                         )
                                         "Profile" -> ProfileScreen(
+                                            accountEmail, profileName, profileAvatar,
+                                            { navigateTo("Edit Profile") },
                                             { navigateTo("App Settings") },
                                             { navigateTo("History") },
                                             { navigateTo("Account") },
