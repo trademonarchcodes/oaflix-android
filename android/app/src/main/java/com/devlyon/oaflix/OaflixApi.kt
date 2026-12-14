@@ -184,16 +184,42 @@ class OaflixApi(context: Context) {
             else "${base}/storage/v1/${signed.trimStart('/')}"
     }
 
+    private fun signedStorageUrls(paths: List<String>, token: String, expiresIn: Int = 21600): Map<String, String> {
+        val unique = paths.map { it.trim('/') }.filter { it.isNotBlank() }.distinct()
+        if (unique.isEmpty()) return emptyMap()
+        val body = gson.toJson(mapOf("expiresIn" to expiresIn, "paths" to unique))
+            .toRequestBody("application/json".toMediaType())
+        val json = execute(request("/storage/v1/object/sign/oaflix-media", token).post(body).build())
+        val rows: List<Map<String, Any?>> = gson.fromJson(json,
+            object : TypeToken<List<Map<String, Any?>>>() {}.type)
+        return rows.mapNotNull { row ->
+            val path = row["path"]?.toString() ?: return@mapNotNull null
+            val signed = row["signedURL"]?.toString() ?: return@mapNotNull null
+            path to if (signed.startsWith("https://") || signed.startsWith("http://")) signed
+                else "${base}/storage/v1/${signed.trimStart('/')}"
+        }.toMap()
+    }
+
     fun movies(): List<Movie> {
         val token = validAccessToken()
         val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
         val json = execute(request(path, token).get().build())
         val type = object : TypeToken<List<Map<String, Any?>>>() {}.type
         val rows: List<Map<String, Any?>> = gson.fromJson(json, type)
+        val storagePaths = rows.flatMap { row ->
+            val rawVideo = row["video_url"]?.toString().orEmpty()
+            listOf(
+                row["poster_path"]?.toString().orEmpty(),
+                row["video_path"]?.toString().orEmpty(),
+                row["trailer_path"]?.toString().orEmpty(),
+                rawVideo.takeIf { it.isNotBlank() && !it.startsWith("http://") && !it.startsWith("https://") }.orEmpty()
+            )
+        }
+        val signedUrls = signedStorageUrls(storagePaths, token)
         return rows.mapNotNull { row ->
             val id = row["id"]?.toString() ?: return@mapNotNull null
             val posterPath = row["poster_path"]?.toString().orEmpty()
-            val poster = if (posterPath.isNotBlank()) runCatching { signedStorageUrl(posterPath, token) }.getOrNull()
+            val poster = if (posterPath.isNotBlank()) signedUrls[posterPath]
                 else row["poster_url"]?.toString()
             val videoPath = row["video_path"]?.toString().orEmpty()
             val rawVideo = row["video_url"]?.toString().orEmpty()
@@ -203,11 +229,11 @@ class OaflixApi(context: Context) {
                     .getOrDefault(false)
             } ?: false
             val trailerPath = row["trailer_path"]?.toString().orEmpty()
-            val trailer = if (trailerPath.isNotBlank()) runCatching { signedStorageUrl(trailerPath, token) }.getOrNull() else null
+            val trailer = if (trailerPath.isNotBlank()) signedUrls[trailerPath] else null
             val video = if (isEmbargoed) null else when {
-                videoPath.isNotBlank() -> runCatching { signedStorageUrl(videoPath, token) }.getOrNull()
+                videoPath.isNotBlank() -> signedUrls[videoPath]
                 rawVideo.startsWith("https://") || rawVideo.startsWith("http://") -> rawVideo
-                rawVideo.isNotBlank() -> runCatching { signedStorageUrl(rawVideo, token) }.getOrNull()
+                rawVideo.isNotBlank() -> signedUrls[rawVideo]
                 else -> null
             }
 
