@@ -34,8 +34,8 @@ class OfflineDownloadManager(context: Context) {
         prefs.edit().putString("entries", gson.toJson(entries)).apply()
     }
 
-    fun enqueue(movie: Movie): String {
-        val url = movie.video ?: return "This title is not available to download yet."
+    fun enqueue(movie: Movie, url: String): String {
+        if (url.isBlank()) return "This title is not available to download yet."
         val entries = read()
         if (entries.any { it.movie.id == movie.id }) return "This title is already in your downloads."
         val dir = app.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
