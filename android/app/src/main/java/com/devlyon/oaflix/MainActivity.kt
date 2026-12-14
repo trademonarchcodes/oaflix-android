@@ -435,7 +435,20 @@ class MainActivity : ComponentActivity() {
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not update password." }
                                                     busy = false
                                                 }
-                                            }, busy, featureMessage)
+                                            }, busy, featureMessage,
+                                            { current ->
+                                                lifecycleScope.launch {
+                                                    busy = true
+                                                    try {
+                                                        withContext(Dispatchers.IO) { api.deleteAccount(current) }
+                                                        signedIn = false
+                                                        selectedTab = "Home"
+                                                        featureMessage = ""
+                                                        notice = "Your OAFLIX account has been deleted."
+                                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not delete account." }
+                                                    busy = false
+                                                }
+                                            })
                                         "History" -> WatchHistoryScreen(
                                             viewedIds.mapNotNull { id -> movies.firstOrNull { it.id == id } },
                                             watchPositions, viewedDates,
@@ -1226,8 +1239,10 @@ private fun SupportAction(title: String, detail: String, onClick: () -> Unit) {
 private fun AccountScreen(
     email: String, createdAt: String, onBack: () -> Unit,
     onChangeEmail: (String, String) -> Unit, onChangePassword: (String, String) -> Unit,
-    busy: Boolean, message: String
+    busy: Boolean, message: String, onDelete: (String) -> Unit
 ) {
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var deletePassword by remember { mutableStateOf("") }
     var currentPassword by remember { mutableStateOf("") }
     var newEmail by remember(email) { mutableStateOf(email) }
     var newPassword by remember { mutableStateOf("") }
@@ -1261,12 +1276,27 @@ private fun AccountScreen(
             Button(onClick = { onChangePassword(currentPassword, newPassword) }, enabled = !busy && currentPassword.isNotBlank() && newPassword.length >= 8 && newPassword == confirmPassword, modifier = Modifier.fillMaxWidth().padding(top = 9.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("UPDATE PASSWORD") }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp), color = Accent)
             if (message.isNotBlank()) Text(message, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
-            Text("For account deletion, contact OAFLIX support so your identity can be verified and account data handled safely.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 22.dp))
+            Text("DANGER ZONE", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 26.dp))
+            Text("Permanently delete your viewer account and associated profile, watch history and saved data. Admin and publisher accounts must contact support.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+            OutlinedButton(onClick = { showDeleteConfirm = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text("DELETE MY ACCOUNT", color = Accent) }
             Text("Support  •  oaflixofficial@gmail.com", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
 
+
+    if (showDeleteConfirm) AlertDialog(
+        onDismissRequest = { showDeleteConfirm = false; deletePassword = "" },
+        title = { Text("Permanently delete account?") },
+        text = {
+            Column {
+                Text("This action cannot be undone. Your profile, watch history, My List and account will be removed. Downloads saved on this device must be removed separately.")
+                OutlinedTextField(value = deletePassword, onValueChange = { deletePassword = it }, label = { Text("Confirm your current password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = { val pass = deletePassword; showDeleteConfirm = false; deletePassword = ""; onDelete(pass) }, enabled = deletePassword.isNotBlank() && !busy) { Text("DELETE PERMANENTLY", color = Accent) } },
+        dismissButton = { TextButton(onClick = { showDeleteConfirm = false; deletePassword = "" }) { Text("CANCEL") } }
+    )
 @Composable
 private fun UpdatesScreen(message: String, checking: Boolean, onCheck: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(22.dp)) {
