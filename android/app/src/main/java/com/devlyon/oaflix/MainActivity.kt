@@ -268,6 +268,8 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(signedIn) {
                 if (signedIn) {
+                    // Check quietly at sign-in/app start so available updates can notify without a manual check.
+                    updater.checkForUpdates()
                     busy = true
                     error = ""
                     try {
