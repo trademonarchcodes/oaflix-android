@@ -74,7 +74,7 @@ data class Movie(
     val backdrop: String? = null, val genres: List<String> = emptyList(),
     val director: String? = null, val producer: String? = null,
     val runtimeMinutes: Int? = null, val contentRating: String? = null,
-    val cast: List<String> = emptyList(), val featured: Boolean = false, val videoPath: String? = null, val trailer: String? = null
+    val cast: List<String> = emptyList(), val featured: Boolean = false, val videoPath: String? = null, val trailer: String? = null, val trailerPath: String? = null
 )
 
 private val viewerTabs = listOf("Home", "Discover", "My List", "Downloads", "Profile")
@@ -134,6 +134,7 @@ class MainActivity : ComponentActivity() {
             val offlineManager = remember { OfflineDownloadManager(this@MainActivity) }
             var selected by remember { mutableStateOf<Movie?>(null) }
             var playingTrailer by remember { mutableStateOf(false) }
+            var resolvedPlaybackUrl by remember { mutableStateOf<String?>(null) }
             var query by remember { mutableStateOf("") }
             var selectedTab by remember { mutableStateOf("Home") }
             var showSignOutDialog by remember { mutableStateOf(false) }
@@ -179,6 +180,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(selected?.id, playingTrailer) {
+                resolvedPlaybackUrl = null
+                val movie = selected ?: return@LaunchedEffect
+                val path = if (playingTrailer) movie.trailerPath else movie.videoPath
+                if (!path.isNullOrBlank()) {
+                    try {
+                        val url = withContext(Dispatchers.IO) { api.signedMediaUrl(path) }
+                        if (selected?.id == movie.id) resolvedPlaybackUrl = url
+                    } catch (e: Exception) {
+                        featureMessage = e.message ?: "Could not prepare this video. Please try again."
+                    }
+                }
+            }
+
             LaunchedEffect(selectedTab) {
                 if (selectedTab == "Downloads" && signedIn) {
                     while (true) {
@@ -196,36 +211,57 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(signedIn) {
                 if (signedIn) {
                     busy = true
+                    error = ""
                     try {
-                        val loaded = withContext(Dispatchers.IO) {
-                            Triple(api.movies(), api.likedMovieIds(), api.watchProgress())
+                        // Render the catalogue first; profile/history/download metadata loads afterwards.
+                        movies = withContext(Dispatchers.IO) { api.movies() }
+                        busy = false
+                        launch {
+                            runCatching { withContext(Dispatchers.IO) { api.likedMovieIds() } }
+                                .onSuccess { likedIds = it }
                         }
-                        movies = loaded.first
-                        likedIds = loaded.second
-                        watchPositions = loaded.third
-                        viewedIds = withContext(Dispatchers.IO) { api.viewedMovieIds() }
-                        viewedDates = withContext(Dispatchers.IO) { api.viewedMovieDates() }
-                        val details = withContext(Dispatchers.IO) { api.currentUserDetails() }
-                        accountEmail = details["email"].orEmpty()
-                        accountCreatedAt = details["created_at"].orEmpty()
-                        profileName = details["display_name"].orEmpty().ifBlank { accountEmail.substringBefore("@") }
-                        profileAvatar = details["avatar_url"].orEmpty()
-                        offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
-                        offlineUris = offlineEntries.filter { it.status == "Ready" }
-                            .mapNotNull { entry -> offlineManager.localUri(entry.movie.id)?.let { entry.movie.id to it } }.toMap()
-                        error = ""
+                        launch {
+                            runCatching { withContext(Dispatchers.IO) { api.watchProgress() } }
+                                .onSuccess { watchPositions = it }
+                        }
+                        launch {
+                            runCatching { withContext(Dispatchers.IO) { api.viewedMovieIds() to api.viewedMovieDates() } }
+                                .onSuccess { result -> viewedIds = result.first; viewedDates = result.second }
+                        }
+                        launch {
+                            runCatching { withContext(Dispatchers.IO) { api.currentUserDetails() } }
+                                .onSuccess { details ->
+                                    accountEmail = details["email"].orEmpty()
+                                    accountCreatedAt = details["created_at"].orEmpty()
+                                    profileName = details["display_name"].orEmpty().ifBlank { accountEmail.substringBefore("@") }
+                                    profileAvatar = details["avatar_url"].orEmpty()
+                                }
+                        }
+                        launch {
+                            runCatching { withContext(Dispatchers.IO) { offlineManager.list() } }
+                                .onSuccess { entries ->
+                                    offlineEntries = entries
+                                    offlineUris = entries.filter { it.status == "Ready" }
+                                        .mapNotNull { entry ->
+                                            withContext(Dispatchers.IO) { offlineManager.localUri(entry.movie.id) }
+                                                ?.let { entry.movie.id to it }
+                                        }.toMap()
+                                }
+                        }
                     } catch (e: Exception) {
                         error = e.message ?: "Could not load your OAFLIX account."
                         if (!api.hasSession()) signedIn = false
+                        busy = false
                     }
-                    busy = false
                 } else {
+                    busy = false
                     selectedTab = "Home"
                 }
             }
 
             val videoUrl = selected?.let { movie ->
-                if (playingTrailer) movie.trailer else offlineUris[movie.id]?.toString() ?: movie.video
+                if (playingTrailer) resolvedPlaybackUrl ?: movie.trailer
+                else offlineUris[movie.id]?.toString() ?: resolvedPlaybackUrl ?: movie.video
             }
             val playbackQuality = getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).getString("video_quality", "Auto") ?: "Auto"
             val player = remember(videoUrl, playbackQuality) {
@@ -771,8 +807,26 @@ private fun HomeScreen(
             }
         } else {
             item {
-                Box(Modifier.fillMaxWidth().height(280.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Accent, strokeWidth = 2.dp)
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 8.dp)
+                        .height(330.dp).clip(RoundedCornerShape(18.dp))
+                        .background(Brush.verticalGradient(listOf(Color(0xFF241014), Color(0xFF151014), Panel))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.fillMaxSize(),
+                                color = Accent, trackColor = Color(0xFF503238), strokeWidth = 3.dp
+                            )
+                            Text("O", color = White, fontSize = 25.sp, fontWeight = FontWeight.Black)
+                        }
+                        Text("PREPARING YOUR CINEMA", color = White, fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp,
+                            modifier = Modifier.padding(top = 20.dp))
+                        Text("Loading films and your recommendations…", color = Muted,
+                            fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+                    }
                 }
             }
         }
