@@ -62,7 +62,6 @@ class MainActivity : ComponentActivity() {
             var selected by remember { mutableStateOf<Movie?>(null) }
             var query by remember { mutableStateOf("") }
             var selectedTab by remember { mutableStateOf("Home") }
-            var role by remember { mutableStateOf("viewer") }
             var updateMessage by remember { mutableStateOf("Check for the latest official OAFLIX release.") }
             var checkingUpdate by remember { mutableStateOf(false) }
             val updater = remember { UpdateManager(this@MainActivity) {
@@ -75,7 +74,6 @@ class MainActivity : ComponentActivity() {
                 if (signedIn) {
                     busy = true
                     try {
-                        role = withContext(Dispatchers.IO) { runCatching { api.currentRole() }.getOrDefault("viewer") }
                         movies = withContext(Dispatchers.IO) { api.movies() }
                         error = ""
                     } catch (e: Exception) {
@@ -84,7 +82,6 @@ class MainActivity : ComponentActivity() {
                     }
                     busy = false
                 } else {
-                    role = "viewer"
                     selectedTab = "Home"
                 }
             }
@@ -149,7 +146,7 @@ class MainActivity : ComponentActivity() {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
                             val wide = maxWidth >= 700.dp
                             Row(Modifier.fillMaxSize()) {
-                                if (wide) Sidebar(selectedTab, role) { selectedTab = it }
+                                if (wide) Sidebar(selectedTab) { selectedTab = it }
                                 Column(Modifier.weight(1f).fillMaxHeight()) {
                                     AppHeader(
                                         onUpdates = { selectedTab = "App Updates" },
@@ -160,13 +157,12 @@ class MainActivity : ComponentActivity() {
                                         "Discover" -> DiscoverScreen(movies, query, { query = it }, { selected = it })
                                         "My List" -> EmptyFeatureScreen("Your list starts here", "Save movies and series to keep your next watch close.", "♡")
                                         "Downloads" -> EmptyFeatureScreen("Watch anywhere", "Your offline downloads will live here. Downloads will expire after seven days.", "↓")
-                                        "Profile" -> ProfileScreen(role, { selectedTab = "App Updates" }, { selectedTab = "Admin" }, { api.signOut(); signedIn = false })
+                                        "Profile" -> ProfileScreen({ selectedTab = "App Updates" }, { api.signOut(); signedIn = false })
                                         "App Updates" -> UpdatesScreen(updateMessage, checkingUpdate, {
                                             checkingUpdate = true
                                             updateMessage = "Checking the official OAFLIX release…"
                                             updater.checkAndDownload()
                                         })
-                                        "Admin" -> AdminFoundationScreen()
                                         else -> HomeScreen(movies, busy, error, { selected = it }, { selectedTab = "Discover" })
                                     }
                                     if (!wide) {
@@ -240,15 +236,15 @@ private fun AppHeader(onUpdates: () -> Unit, onSignOut: () -> Unit) {
 }
 
 @Composable
-private fun Sidebar(selected: String, role: String, onSelect: (String) -> Unit) {
+private fun Sidebar(selected: String, onSelect: (String) -> Unit) {
     Column(Modifier.width(224.dp).fillMaxHeight().background(Panel).padding(16.dp)) {
         Text("OAFLIX", fontSize = 25.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(vertical = 18.dp))
         Text("YOUR ENTERTAINMENT UNIVERSE", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp, modifier = Modifier.padding(bottom = 24.dp))
-        val tabs = viewerTabs + (if (role == "admin") listOf("Admin") else emptyList()) + listOf("App Updates")
+        val tabs = viewerTabs + listOf("App Updates")
         tabs.forEach { tab ->
             val active = selected == tab
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (active) Accent.copy(alpha = 0.15f) else Color.Transparent).clickable { onSelect(tab) }.padding(horizontal = 14.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(tabMarks[tab] ?: if (tab == "Admin") "▦" else "↻", color = if (active) Accent else Muted, fontSize = 19.sp)
+                Text(tabMarks[tab] ?: "↻", color = if (active) Accent else Muted, fontSize = 19.sp)
                 Spacer(Modifier.width(12.dp))
                 Text(tab, color = if (active) White else Muted, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
             }
@@ -357,12 +353,11 @@ private fun EmptyFeatureScreen(title: String, description: String, mark: String)
 }
 
 @Composable
-private fun ProfileScreen(role: String, onUpdates: () -> Unit, onAdmin: () -> Unit, onSignOut: () -> Unit) {
+private fun ProfileScreen(onUpdates: () -> Unit, onSignOut: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("Your account", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
         Text("Manage your OAFLIX experience.", color = Muted, modifier = Modifier.padding(top = 5.dp, bottom = 20.dp))
         ProfileAction("App Updates", "Check for the latest OAFLIX version", "↻", onUpdates)
-        if (role == "admin") ProfileAction("Admin Control Centre", "Manage the OAFLIX platform", "▦", onAdmin)
         ProfileAction("Sign out", "Sign out of this device", "⇥", onSignOut)
     }
 }
@@ -397,17 +392,3 @@ private fun UpdatesScreen(message: String, checking: Boolean, onCheck: () -> Uni
     }
 }
 
-@Composable
-private fun AdminFoundationScreen() {
-    Column(Modifier.fillMaxSize().padding(22.dp)) {
-        Text("Control Centre", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-        Text("OAFLIX platform management", color = Muted, modifier = Modifier.padding(top = 5.dp, bottom = 20.dp))
-        listOf("Platform overview", "Movie management", "Categories & collections", "User management", "Review moderation", "Announcements", "Analytics", "Creator submissions", "Platform settings").forEachIndexed { index, label ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(Panel).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("%02d".format(index + 1), color = Accent, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(14.dp))
-                Text(label, fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
-}
