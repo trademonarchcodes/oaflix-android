@@ -53,7 +53,7 @@ class UpdateManager(
                 val assetList = release["assets"] as? List<*> ?: emptyList<Any>()
                 val apk = assetList.mapNotNull { it as? Map<*, *> }
                     .firstOrNull { it["name"]?.toString()?.endsWith(".apk", true) == true }
-                val url = apk?.get("browser_download_url"]?.toString()
+                val url = apk?.get("browser_download_url")?.toString()
                 if (apk == null || url.isNullOrBlank()) {
                     status("No installable update is published yet.", UpdateState.IDLE)
                 } else if (compareVersions(tag, BuildConfig.VERSION_NAME) <= 0) {
