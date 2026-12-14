@@ -398,50 +398,116 @@ private fun HomeScreen(
     movies: List<Movie>, continueWatching: List<Movie>, positions: Map<String, Long>,
     busy: Boolean, error: String, onMovie: (Movie) -> Unit, onDiscover: () -> Unit
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    val hero = movies.firstOrNull { it.featured } ?: movies.firstOrNull()
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
         item {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 230.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF25395D), Color(0xFF111827), Color(0xFF43162D))))) {
-                Column(Modifier.align(Alignment.BottomStart).padding(22.dp)) {
-                    Text("OAFLIX SPOTLIGHT", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    Text("A NEW WORLD\nAWAITS.", fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Black, color = White)
-                    Text("Find your next universe.", color = Color(0xFFD5DCEC), modifier = Modifier.padding(top = 6.dp))
-                    Text("EXPLORE NOW  →", color = White, fontWeight = FontWeight.Bold, fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 18.dp).clip(RoundedCornerShape(10.dp)).background(Accent)
-                            .clickable(onClick = onDiscover).padding(horizontal = 16.dp, vertical = 11.dp))
+            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 12.dp)) {
+                Text("YOUR NEXT OBSESSION STARTS HERE", color = Cyan, fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 1.7.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("A NEW WORLD AWAITS.", fontSize = 25.sp, lineHeight = 30.sp,
+                        fontWeight = FontWeight.Black, color = White, modifier = Modifier.weight(1f))
+                    if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp)
                 }
             }
         }
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Your next universe", fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text("Stories worth staying in for.", color = Muted, fontSize = 12.sp)
+        if (hero != null) {
+            item {
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(440.dp)
+                        .clip(RoundedCornerShape(26.dp)).background(Panel)
+                        .clickable { onMovie(hero) }
+                ) {
+                    AsyncImage(
+                        model = hero.backdrop ?: hero.poster,
+                        contentDescription = hero.title,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(listOf(Color.Transparent, Color(0x33080A12), Ink.copy(alpha = 0.98f)),
+                            startY = 180f)
+                    ))
+                    Column(
+                        Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(22.dp)
+                    ) {
+                        Text("OAFLIX SPOTLIGHT", color = Cyan, fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                        Text(hero.title, color = White, fontSize = 30.sp, lineHeight = 35.sp,
+                            fontWeight = FontWeight.Black, maxLines = 2,
+                            modifier = Modifier.padding(top = 8.dp))
+                        val details = listOfNotNull(hero.contentRating, hero.runtimeMinutes?.let { "$it MIN" },
+                            hero.genres.takeIf { it.isNotEmpty() }?.take(2)?.joinToString("  •  "))
+                        if (details.isNotEmpty()) Text(details.joinToString("   •   "), color = Color(0xFFD5DCEC),
+                            fontSize = 10.sp, modifier = Modifier.padding(top = 7.dp))
+                        if (!hero.synopsis.isNullOrBlank()) Text(hero.synopsis, color = Color(0xFFD5DCEC),
+                            fontSize = 12.sp, maxLines = 2, modifier = Modifier.padding(top = 9.dp))
+                        Row(Modifier.fillMaxWidth().padding(top = 17.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = { onMovie(hero) }, modifier = Modifier.weight(1f).height(48.dp),
+                                shape = RoundedCornerShape(13.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Ink)) {
+                                Text("▶  WATCH NOW", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                            }
+                            OutlinedButton(onClick = { onMovie(hero) }, modifier = Modifier.weight(1f).height(48.dp),
+                                shape = RoundedCornerShape(13.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = White)) {
+                                Text("MORE INFO", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            }
+                        }
+                    }
                 }
-                if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Accent, strokeWidth = 2.dp)
+            }
+        } else if (!busy) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 28.dp)
+                    .clip(RoundedCornerShape(22.dp)).background(Panel).padding(22.dp)) {
+                    Text("✦", color = Accent, fontSize = 30.sp)
+                    Text(if (error.isNotBlank()) "Your library is taking a moment." else "A new world awaits.",
+                        color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 8.dp))
+                    Text(if (error.isNotBlank()) error else "Your movie universe will appear here as titles are published.",
+                        color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
+                    Text("EXPLORE OAFLIX  →", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable(onClick = onDiscover).padding(top = 18.dp))
+                }
             }
         }
         if (continueWatching.isNotEmpty()) {
-            item { Text("CONTINUE WATCHING", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, modifier = Modifier.padding(start = 20.dp, bottom = 10.dp)) }
+            item { HomeSectionHeading("PICK UP WHERE YOU LEFT OFF", "Continue watching") }
             item { MovieRail(continueWatching, onMovie) }
         }
-        val featured = movies.filter { it.featured }.ifEmpty { movies.take(10) }
+        val featured = movies.filter { it.featured && it.id != hero?.id }
         if (featured.isNotEmpty()) {
-            item { Text("FEATURED ON OAFLIX", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 10.dp)) }
+            item { HomeSectionHeading("HANDPICKED FOR YOU", "Featured on OAFLIX") }
             item { MovieRail(featured, onMovie) }
-            item { Text("EXPLORE THE LIBRARY", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 10.dp)) }
-            items(movies) { movie -> MovieRow(movie, onMovie) }
-        } else if (!busy) {
-            item {
-                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (error.isNotBlank()) "Your library is taking a moment." else "Your next obsession is on its way.", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(if (error.isNotBlank()) error else "New films and series will appear here when they are published.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                }
-            }
+        }
+        if (movies.isNotEmpty()) {
+            item { HomeSectionHeading("THE OAFLIX COLLECTION", "Explore the library") }
+            items(movies.filterNot { it.id == hero?.id }) { movie -> MovieRow(movie, onMovie) }
+        }
+        item {
+            Text("YOUR ENTERTAINMENT UNIVERSE  •  DEVELOPED BY DEVLYON",
+                color = Muted.copy(alpha = 0.65f), fontSize = 8.sp, letterSpacing = 1.sp,
+                modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
-}@Composable
+}
+
+@Composable
+private fun HomeSectionHeading(kicker: String, title: String) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 23.dp, bottom = 12.dp)) {
+        Text(kicker, color = Cyan, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+        Text(title, color = White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(top = 3.dp))
+    }
+}
+@Composable
 private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(movies) { movie ->
