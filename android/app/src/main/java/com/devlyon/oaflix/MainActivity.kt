@@ -121,11 +121,37 @@ class MainActivity : ComponentActivity() {
                                         busy = false
                                     }
                                 },
-                                enabled = !busy && email.isNotBlank() && password.length >= 6,
+                                enabled = !busy && email.isNotBlank() && password.length >= if (creatingAccount) 8 else 6,
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(containerColor = Accent)
                             ) {
                                 Text(if (busy) "PLEASE WAIT…" else if (creatingAccount) "CREATE FREE ACCOUNT" else "SIGN IN")
+                            }
+                            if (!creatingAccount) {
+                                TextButton(
+                                    onClick = {
+                                        if (email.isBlank()) {
+                                            error = "Enter your email address first."
+                                        } else {
+                                            busy = true
+                                            error = ""
+                                            notice = ""
+                                            lifecycleScope.launch {
+                                                try {
+                                                    withContext(Dispatchers.IO) { api.requestPasswordReset(email.trim()) }
+                                                    notice = "Password reset email sent. Open the link to choose a new password."
+                                                } catch (e: Exception) {
+                                                    error = e.message ?: "Could not send the password reset email."
+                                                }
+                                                busy = false
+                                            }
+                                        }
+                                    },
+                                    enabled = !busy,
+                                    modifier = Modifier.align(Alignment.End)
+                                ) {
+                                    Text("Forgot password?", color = Muted)
+                                }
                             }
                             TextButton(onClick = { creatingAccount = !creatingAccount; error = ""; notice = "" }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                                 Text(if (creatingAccount) "Already have an account? Sign in" else "New to OAFLIX? Create account", color = Color.White)
