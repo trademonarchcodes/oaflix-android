@@ -3,18 +3,18 @@ name: OAFLIX signed Android release
 on:
   push:
     branches:
-      - release/v1.2.2
+      - release/v1.2.3
   workflow_dispatch:
     inputs:
       version_name:
         description: "Release version, for example 1.0.0"
         required: true
-        default: "1.2.2"
+        default: "1.2.3"
         type: string
       version_code:
         description: "Android version code (must increase for every release)"
         required: true
-        default: "5"
+        default: "6"
         type: string
 
 permissions:
@@ -59,15 +59,15 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          OAFLIX_VERSION_NAME: ${{ inputs.version_name || '1.2.2' }}
+          OAFLIX_VERSION_NAME: ${{ inputs.version_name || '1.2.3' }}
           OAFLIX_VERSION_CODE: ${{ inputs.version_code || '5' }}
         run: gradle assembleRelease --no-daemon
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.2
-          name: OAFLIX v1.2.2
+          tag_name: v1.2.3
+          name: OAFLIX v1.2.3
           generate_release_notes: true
           files: android/app/build/outputs/apk/release/app-release.apk
         env:
