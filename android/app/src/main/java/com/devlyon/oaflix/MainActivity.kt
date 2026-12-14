@@ -30,6 +30,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
@@ -166,11 +167,22 @@ class MainActivity : ComponentActivity() {
             val videoUrl = selected?.let { movie ->
                 if (playingTrailer) movie.trailer else offlineUris[movie.id]?.toString() ?: movie.video
             }
-            val player = remember(videoUrl) {
-                if (videoUrl.isNullOrBlank()) null else ExoPlayer.Builder(this@MainActivity).build().apply {
-                    setMediaItem(MediaItem.fromUri(videoUrl))
-                    prepare()
-                    playWhenReady = true
+            val playbackQuality = getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).getString("video_quality", "Auto") ?: "Auto"
+            val player = remember(videoUrl, playbackQuality) {
+                if (videoUrl.isNullOrBlank()) null else {
+                    val selector = DefaultTrackSelector(this@MainActivity)
+                    val maxBitrate = when (playbackQuality) {
+                        "Data Saver" -> 1_000_000
+                        "Standard" -> 2_500_000
+                        "High" -> 8_000_000
+                        else -> Int.MAX_VALUE
+                    }
+                    selector.setParameters(selector.buildUponParameters().setMaxVideoBitrate(maxBitrate))
+                    ExoPlayer.Builder(this@MainActivity).setTrackSelector(selector).build().apply {
+                        setMediaItem(MediaItem.fromUri(videoUrl))
+                        prepare()
+                        playWhenReady = true
+                    }
                 }
             }
             LaunchedEffect(player, selected?.id, playingTrailer) {
