@@ -4,14 +4,17 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#E50914"
-        android:fillType="evenOdd"
-        android:pathData="M54,17 A37,37 0,1 0,54 91 A37,37 0,1 0,54 17 M54,30 A24,24 0,1 1,54 78 A24,24 0,1 1,54 30" />
-    <path
-        android:fillColor="#FF3B45"
-        android:pathData="M47,37 L47,71 L76,54 Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M31,17 L36,17 L39,24 L34,24 Z" />
+    <!-- Deep shadow gives the mark its dimensional ribbon appearance. -->
+    <path android:fillColor="#650000" android:fillType="evenOdd"
+        android:pathData="M54,12 C77,12 96,30 96,53 C96,77 77,96 53,96 C30,96 12,78 12,54 C12,31 30,12 54,12 Z M54,27 C38,27 26,39 26,54 C26,69 38,81 53,81 C69,81 82,68 82,53 C82,38 69,27 54,27 Z"/>
+    <!-- Main scarlet O. -->
+    <path android:fillColor="#F20A18" android:fillType="evenOdd"
+        android:pathData="M54,9 C78,9 99,29 99,53 C99,78 79,99 54,99 C29,99 9,79 9,54 C9,29 29,9 54,9 Z M54,25 C38,25 25,38 25,54 C25,70 38,83 54,83 C70,83 83,70 83,54 C83,38 70,25 54,25 Z"/>
+    <!-- Swept inner ribbon face creates the twisted, sculpted O. -->
+    <path android:fillColor="#A9000B"
+        android:pathData="M25,68 C37,63 52,54 65,42 C73,35 78,29 82,25 C91,33 96,43 97,54 C97,75 79,94 57,98 C40,98 25,88 17,74 C19,72 22,70 25,68 Z"/>
+    <path android:fillColor="#FF4650"
+        android:pathData="M18,35 C26,19 40,10 56,9 C42,14 32,25 27,39 C21,56 27,73 40,82 C27,77 17,66 13,52 C12,46 14,40 18,35 Z"/>
+    <path android:fillColor="#FF2634"
+        android:pathData="M57,98 C75,96 91,82 97,64 C94,82 80,96 62,99 Z"/>
 </vector>
