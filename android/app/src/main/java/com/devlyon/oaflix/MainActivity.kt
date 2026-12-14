@@ -206,7 +206,7 @@ class MainActivity : ComponentActivity() {
                 updateMessage = message
                 updateState = state
                 if (state == UpdateState.AVAILABLE) {
-                    val version = Regex("""OAFLIX\\s+([0-9]+(?:\\.[0-9]+)*)""").find(message)?.groupValues?.getOrNull(1)
+                    val version = message.substringAfter("OAFLIX ", "").substringBefore(" is available").takeIf { it.matches(Regex("[0-9]+(\\.[0-9]+)*")) }
                     if (!version.isNullOrBlank()) {
                         val id = "app-update-$version"
                         if (viewerNotifications.none { it.id == id }) {
