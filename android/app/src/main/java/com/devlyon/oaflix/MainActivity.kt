@@ -390,6 +390,8 @@ private fun AuthScreen(
 @Composable
 private fun AppHeader(onUpdates: () -> Unit, onSignOut: () -> Unit) {
     Row(Modifier.fillMaxWidth().background(Ink).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.Image(painterResource(R.drawable.ic_launcher_foreground), "OAFLIX", Modifier.size(38.dp))
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text("OAFLIX", fontSize = 25.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
             Text("A NEW WORLD AWAITS", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
@@ -403,7 +405,11 @@ private fun AppHeader(onUpdates: () -> Unit, onSignOut: () -> Unit) {
 @Composable
 private fun Sidebar(selected: String, onSelect: (String) -> Unit) {
     Column(Modifier.width(224.dp).fillMaxHeight().background(Panel).padding(16.dp)) {
-        Text("OAFLIX", fontSize = 25.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(vertical = 18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 14.dp)) {
+            androidx.compose.foundation.Image(painterResource(R.drawable.ic_launcher_foreground), "OAFLIX", Modifier.size(38.dp))
+            Spacer(Modifier.width(9.dp))
+            Text("OAFLIX", fontSize = 23.sp, fontWeight = FontWeight.Black)
+        }
         Text("YOUR ENTERTAINMENT UNIVERSE", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp, modifier = Modifier.padding(bottom = 24.dp))
         val tabs = viewerTabs + listOf("App Updates")
         tabs.forEach { tab ->
@@ -597,6 +603,8 @@ private fun LoginRevealScreen() {
         Text("✦       ·      ✧       ·       ✦", color = Cyan.copy(alpha = 0.82f),
             fontSize = 24.sp, modifier = Modifier.align(Alignment.Center).offset(y = (-76).dp))
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            androidx.compose.foundation.Image(painterResource(R.drawable.ic_launcher_foreground), "OAFLIX", Modifier.size(68.dp))
+            Spacer(Modifier.height(10.dp))
             Text("OAFLIX", color = White, fontSize = 48.sp,
                 fontWeight = FontWeight.Black, letterSpacing = 5.sp)
             Spacer(Modifier.height(12.dp))
