@@ -142,6 +142,10 @@ class OaflixApi(context: Context) {
         if (positionMs < 0 || durationMs < 0) return
         val token = validAccessToken()
         val userId = currentUserId(token)
+        if (durationMs > 0 && positionMs >= durationMs - 30_000L) {
+            execute(request("/rest/v1/watch_progress?movie_id=eq.$movieId&user_id=eq.$userId", token).delete().build())
+            return
+        }
         val body = gson.toJson(mapOf(
             "user_id" to userId, "movie_id" to movieId,
             "position_ms" to positionMs, "duration_ms" to durationMs,
