@@ -120,4 +120,11 @@ class OfflineDownloadManager(context: Context) {
         File(target.filePath).delete()
         write(entries.filterNot { it.movie.id == movieId })
     }
+    fun clearAll() {
+        read().forEach { entry ->
+            manager.remove(entry.downloadId)
+            File(entry.filePath).delete()
+        }
+        write(emptyList())
+    }
 }
