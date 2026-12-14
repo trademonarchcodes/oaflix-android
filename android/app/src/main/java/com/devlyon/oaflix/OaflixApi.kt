@@ -102,7 +102,7 @@ class OaflixApi(context: Context) {
         val expiresAt = prefs.getLong("expires_at", 0L)
         if (expiresAt > 0 && expiresAt <= System.currentTimeMillis() / 1000 + 60) refreshSession()
         val token = prefs.getString("access_token", null) ?: throw IOException("Please sign in again.")
-        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path&is_published=eq.true&order=created_at.desc"
+        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
         val json = execute(request(path, token).get().build())
         val type = object : TypeToken<List<Map<String, Any?>>>() {}.type
         val rows: List<Map<String, Any?>> = gson.fromJson(json, type)
@@ -113,7 +113,12 @@ class OaflixApi(context: Context) {
                 else row["poster_url"]?.toString()
             val videoPath = row["video_path"]?.toString().orEmpty()
             val rawVideo = row["video_url"]?.toString().orEmpty()
-            val video = when {
+            val releaseDate = row["release_date"]?.toString()
+            val isEmbargoed = releaseDate?.let {
+                runCatching { java.time.OffsetDateTime.parse(it).isAfter(java.time.OffsetDateTime.now()) }
+                    .getOrDefault(false)
+            } ?: false
+            val video = if (isEmbargoed) null else when {
                 videoPath.isNotBlank() -> runCatching { signedStorageUrl(videoPath, token) }.getOrNull()
                 rawVideo.startsWith("https://") || rawVideo.startsWith("http://") -> rawVideo
                 rawVideo.isNotBlank() -> runCatching { signedStorageUrl(rawVideo, token) }.getOrNull()
