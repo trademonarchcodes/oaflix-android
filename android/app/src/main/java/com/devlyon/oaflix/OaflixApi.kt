@@ -19,8 +19,8 @@ class OaflixApi(context: Context) {
     fun hasSession() = !prefs.getString("access_token", null).isNullOrBlank()
 
     private fun request(path: String, token: String? = null): Request.Builder =
-        Request.Builder().url("$\{base}$\{path}").header("apikey", key)
-            .header("Authorization", "Bearer $\{token ?: key}")
+        Request.Builder().url("${base}${path}").header("apikey", key)
+            .header("Authorization", "Bearer ${token ?: key}")
 
     private fun execute(request: Request): String {
         client.newCall(request).execute().use { response ->
@@ -31,7 +31,7 @@ class OaflixApi(context: Context) {
                     data["msg"]?.toString() ?: data["message"]?.toString()
                         ?: data["error_description"]?.toString() ?: data["error"]?.toString()
                 } catch (_: Exception) { null }
-                throw IOException(message ?: "OAFLIX connection error ($\{response.code}).")
+                throw IOException(message ?: "OAFLIX connection error (${response.code}).")
             }
             return body
         }
