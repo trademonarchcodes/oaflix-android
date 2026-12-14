@@ -568,21 +568,13 @@ private fun MovieRow(movie: Movie, onMovie: (Movie) -> Unit) {
 
 @Composable
 private fun LoginRevealScreen() {
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "oaflix-reveal")
-    val glow by transition.animateFloat(
-        initialValue = 0.45f, targetValue = 1f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(950, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-        ), label = "logo-glow"
-    )
     Box(Modifier.fillMaxSize().background(
         Brush.radialGradient(listOf(Color(0xFF34205C), Ink), radius = 900f)
     ), contentAlignment = Alignment.Center) {
-        Text("✦       ·      ✧       ·       ✦", color = Cyan.copy(alpha = glow),
+        Text("✦       ·      ✧       ·       ✦", color = Cyan.copy(alpha = 0.82f),
             fontSize = 24.sp, modifier = Modifier.align(Alignment.Center).offset(y = (-76).dp))
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("OAFLIX", color = White.copy(alpha = glow), fontSize = 48.sp,
+            Text("OAFLIX", color = White, fontSize = 48.sp,
                 fontWeight = FontWeight.Black, letterSpacing = 5.sp)
             Spacer(Modifier.height(12.dp))
             Text("YOUR NEXT OBSESSION STARTS HERE", color = Cyan,
