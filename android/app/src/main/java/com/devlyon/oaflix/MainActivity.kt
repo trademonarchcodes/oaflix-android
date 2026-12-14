@@ -34,11 +34,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private val Ink = Color(0xFF080A12)
-private val Panel = Color(0xFF141827)
-private val PanelSoft = Color(0xFF1B2233)
-private val Accent = Color(0xFF9A42FF)
-private val Cyan = Color(0xFF19D9F2)
+private val Ink = Color(0xFF080808)
+private val Panel = Color(0xFF181818)
+private val PanelSoft = Color(0xFF242424)
+private val Accent = Color(0xFFE50914)
+private val Cyan = Color(0xFFFF3B45)
 private val Muted = Color(0xFF9CA7BB)
 private val White = Color(0xFFF8F9FC)
 
@@ -335,7 +335,7 @@ class MainActivity : ComponentActivity() {
                                     if (!wide) {
                                         NavigationBar(
                                             modifier = Modifier.fillMaxWidth(),
-                                            containerColor = Color(0xFF101522),
+                                            containerColor = Color(0xFF111111),
                                             contentColor = White,
                                             tonalElevation = 18.dp
                                         ) {
@@ -381,7 +381,7 @@ private fun AuthScreen(
     creatingAccount: Boolean, onToggleMode: () -> Unit, busy: Boolean, error: String, notice: String,
     onSubmit: () -> Unit, onForgotPassword: () -> Unit
 ) {
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF10192B), Ink)))) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B090A), Ink)))) {
         Column(Modifier.fillMaxWidth().widthIn(max = 440.dp).align(Alignment.Center).padding(horizontal = 28.dp), verticalArrangement = Arrangement.Center) {
             androidx.compose.foundation.Image(painterResource(R.drawable.oaflix_logo), "OAFLIX", Modifier.height(86.dp).width(220.dp))
             Text("YOUR NEXT OBSESSION STARTS HERE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
@@ -626,7 +626,7 @@ private fun MovieRow(movie: Movie, onMovie: (Movie) -> Unit) {
 @Composable
 private fun LoginRevealScreen() {
     Box(Modifier.fillMaxSize().background(
-        Brush.radialGradient(listOf(Color(0xFF34205C), Ink), radius = 900f)
+        Brush.radialGradient(listOf(Color(0xFF3A080D), Ink), radius = 900f)
     ), contentAlignment = Alignment.Center) {
         Text("✦       ·      ✧       ·       ✦", color = Cyan.copy(alpha = 0.82f),
             fontSize = 24.sp, modifier = Modifier.align(Alignment.Center).offset(y = (-76).dp))
