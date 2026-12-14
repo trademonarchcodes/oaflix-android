@@ -528,19 +528,30 @@ class MainActivity : ComponentActivity() {
                                             { showSignOutDialog = true }
                                         )
                                         "Edit Profile" -> EditProfileScreen(
-                                            profileName, profileAvatar, { goBack() },
+                                            profileName, profileAvatar, featureMessage, { goBack() },
                                             { uri ->
                                                 lifecycleScope.launch {
                                                     busy = true
+                                                    featureMessage = "Preparing your profile photo…"
                                                     try {
-                                                        val url = withContext(Dispatchers.IO) { api.uploadProfileAvatar(this@MainActivity, uri) }
+                                                        val url = withContext(Dispatchers.IO) {
+                                                            api.uploadProfileAvatar(this@MainActivity, uri)
+                                                        }
                                                         withContext(Dispatchers.IO) { api.saveProfile(profileName, url) }
                                                         val refreshed = withContext(Dispatchers.IO) { api.currentUserDetails() }
+                                                        val savedAvatar = refreshed["avatar_url"].orEmpty()
+                                                        if (savedAvatar.isBlank()) {
+                                                            throw java.io.IOException("The photo uploaded, but your profile did not return the saved image. Please try again.")
+                                                        }
                                                         profileName = refreshed["display_name"].orEmpty()
-                                                        profileAvatar = refreshed["avatar_url"].orEmpty() + "?updated=${System.currentTimeMillis()}"
-                                                        featureMessage = "Profile photo updated and saved to your OAFLIX account."
-                                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not upload profile photo." }
-                                                    busy = false
+                                                        profileAvatar = "$savedAvatar?updated=${System.currentTimeMillis()}"
+                                                        featureMessage = "Profile photo saved successfully."
+                                                    } catch (e: Exception) {
+                                                        featureMessage = e.message?.takeIf { it.isNotBlank() }
+                                                            ?: "Could not upload your profile photo. Please try again."
+                                                    } finally {
+                                                        busy = false
+                                                    }
                                                 }
                                             },
                                             { name ->
@@ -1242,7 +1253,7 @@ private fun ProfileScreen(email: String, displayName: String, avatarUrl: String,
 
 @Composable
 private fun EditProfileScreen(
-    displayName: String, avatarUrl: String, onBack: () -> Unit,
+    displayName: String, avatarUrl: String, message: String, onBack: () -> Unit,
     onPickPhoto: (Uri) -> Unit, onSave: (String) -> Unit, busy: Boolean
 ) {
     var name by remember(displayName) { mutableStateOf(displayName) }
@@ -1258,8 +1269,21 @@ private fun EditProfileScreen(
                 else Text("☺", color = White, fontSize = 64.sp)
             }
         }
-        OutlinedButton(onClick = { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("CHOOSE PROFILE PHOTO") }
-        Text("Images are resized and compressed before upload.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+        OutlinedButton(
+            onClick = { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (busy) "UPLOADING PHOTO…" else "CHOOSE PROFILE PHOTO") }
+        Text("Choose a photo from your device. OAFLIX will resize it and save it to your account.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+        if (message.isNotBlank()) {
+            Text(
+                message,
+                color = if (message.contains("successfully", ignoreCase = true)) Color(0xFF7BD88F) else if (busy) Muted else Accent,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 12.dp)
+            )
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp), color = Accent)
         OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 22.dp))
         Button(onClick = { onSave(name) }, enabled = !busy && name.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 18.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text(if (busy) "SAVING…" else "SAVE PROFILE") }
     }
