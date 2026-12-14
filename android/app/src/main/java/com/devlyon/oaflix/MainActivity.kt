@@ -294,7 +294,8 @@ class MainActivity : ComponentActivity() {
                                     AppHeader(
                                         title = if (selectedTab == "Profile") "My OAFLIX" else selectedTab,
                                         onDownloads = { navigateTo("Downloads") },
-                                        onNotifications = { navigateTo("Notifications") }
+                                        onNotifications = { navigateTo("Notifications") },
+                                        onBack = if (selectedTab in listOf("Account", "History", "App Updates", "Notifications")) ({ goBack() }) else null
                                     )
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                     when (selectedTab) {
@@ -427,13 +428,17 @@ private fun AuthScreen(
 }
 
 @Composable
-private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: () -> Unit) {
+private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: () -> Unit, onBack: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().background(Ink).padding(start = 18.dp, end = 18.dp, top = 13.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("O", color = Accent, fontSize = 42.sp, lineHeight = 44.sp,
-            fontWeight = FontWeight.Black, modifier = Modifier.padding(end = 12.dp))
+        if (onBack != null) {
+            Text("‹", color = White, fontSize = 34.sp, modifier = Modifier.clickable(onClick = onBack).padding(end = 12.dp))
+        } else {
+            Text("O", color = Accent, fontSize = 42.sp, lineHeight = 44.sp,
+                fontWeight = FontWeight.Black, modifier = Modifier.padding(end = 12.dp))
+        }
         Text(title, color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f), maxLines = 1)
         Text("↓", color = White, fontSize = 26.sp, modifier = Modifier
