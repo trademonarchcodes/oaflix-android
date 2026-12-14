@@ -53,6 +53,12 @@ class OaflixApi(context: Context) {
         saveSession(gson.fromJson(json, Map::class.java))
     }
 
+    fun requestPasswordReset(email: String) {
+        val body = gson.toJson(mapOf("email" to email)).toRequestBody("application/json".toMediaType())
+        val redirect = java.net.URLEncoder.encode("https://oaflix.pages.dev/auth.html?mode=signin", "UTF-8")
+        execute(request("/auth/v1/recover?redirect_to=$redirect").post(body).build())
+    }
+
     fun signUp(email: String, password: String): String {
         val body = gson.toJson(mapOf("email" to email, "password" to password))
             .toRequestBody("application/json".toMediaType())
