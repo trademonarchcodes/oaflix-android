@@ -47,7 +47,7 @@ data class Movie(
     val backdrop: String? = null, val genres: List<String> = emptyList(),
     val director: String? = null, val producer: String? = null,
     val runtimeMinutes: Int? = null, val contentRating: String? = null,
-    val cast: List<String> = emptyList(), val featured: Boolean = false, val videoPath: String? = null
+    val cast: List<String> = emptyList(), val featured: Boolean = false, val videoPath: String? = null, val trailer: String? = null
 )
 
 private val viewerTabs = listOf("Home", "Discover", "My List", "Downloads", "Profile")
@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val videoUrl = selected?.let { offlineUris[it.id]?.toString() ?: it.video }
+            val videoUrl = selected?.let { offlineUris[it.id]?.toString() ?: it.video ?: it.trailer }
             val player = remember(videoUrl) {
                 if (videoUrl.isNullOrBlank()) null else ExoPlayer.Builder(this@MainActivity).build().apply {
                     setMediaItem(MediaItem.fromUri(videoUrl))
@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
                         val position = player.currentPosition
                         val duration = player.duration.coerceAtLeast(0L)
                         withContext(Dispatchers.IO) { runCatching { api.saveWatchProgress(id, position, duration) } }
+                        watchPositions = watchPositions + (id to position)
                     }
                 }
             }
