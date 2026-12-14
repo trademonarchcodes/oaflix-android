@@ -268,6 +268,9 @@ class OaflixApi(context: Context) {
             .post(body).header("Prefer", "resolution=merge-duplicates,return=minimal").build())
     }
 
+    fun signedMediaUrl(path: String): String =
+        signedStorageUrl(path, validAccessToken(), 21600)
+
     fun offlineVideoUrl(movie: Movie): String {
         val path = movie.videoPath
         return if (!path.isNullOrBlank()) signedStorageUrl(path, validAccessToken(), 604800)
@@ -327,9 +330,11 @@ class OaflixApi(context: Context) {
             val rawVideo = row["video_url"]?.toString().orEmpty()
             listOf(
                 row["poster_path"]?.toString().orEmpty(),
-                row["video_path"]?.toString().orEmpty(),
                 row["trailer_path"]?.toString().orEmpty(),
-                rawVideo.takeIf { it.isNotBlank() && !it.startsWith("http://") && !it.startsWith("https://") }.orEmpty()
+                rawVideo.takeIf {
+                    row["video_path"]?.toString().isNullOrBlank() &&
+                        it.isNotBlank() && !it.startsWith("http://") && !it.startsWith("https://")
+                }.orEmpty()
             )
         }
         val signedUrls = signedStorageUrls(storagePaths, token)
@@ -348,7 +353,7 @@ class OaflixApi(context: Context) {
             val trailerPath = row["trailer_path"]?.toString().orEmpty()
             val trailer = if (trailerPath.isNotBlank()) signedUrls[trailerPath] else null
             val video = if (isEmbargoed) null else when {
-                videoPath.isNotBlank() -> signedUrls[videoPath]
+                videoPath.isNotBlank() -> null
                 rawVideo.startsWith("https://") || rawVideo.startsWith("http://") -> rawVideo
                 rawVideo.isNotBlank() -> signedUrls[rawVideo]
                 else -> null
@@ -364,7 +369,8 @@ class OaflixApi(context: Context) {
                 contentRating = row["content_rating"]?.toString(), cast = cast,
                 featured = row["is_featured"] as? Boolean ?: false,
                 videoPath = videoPath.takeIf { it.isNotBlank() },
-                trailer = trailer
+                trailer = trailer,
+                trailerPath = trailerPath.takeIf { it.isNotBlank() }
             )
         }
     }
