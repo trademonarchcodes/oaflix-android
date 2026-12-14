@@ -17,48 +17,75 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
+enum class UpdateState { IDLE, CHECKING, AVAILABLE, DOWNLOADING, INSTALLING }
+
 data class ReleaseInfo(val version: String, val apkUrl: String)
 
-class UpdateManager(private val context: Context, private val onMessage: (String) -> Unit) {
+class UpdateManager(
+    private val context: Context,
+    private val onStatus: (String, UpdateState) -> Unit
+) {
     private val http = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build()
     private val downloads = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     private var queuedId = -1L
+    private var availableRelease: ReleaseInfo? = null
     private val main = Handler(Looper.getMainLooper())
     private var receiver: BroadcastReceiver? = null
-    private fun message(value: String) = main.post { onMessage(value) }
 
-    fun checkAndDownload() {
+    private fun status(value: String, state: UpdateState) =
+        main.post { onStatus(value, state) }
+
+    fun checkForUpdates() {
+        if (availableRelease != null) {
+            status("OAFLIX ${availableRelease!!.version} is ready to update.", UpdateState.AVAILABLE)
+            return
+        }
+        status("Checking the official OAFLIX release…", UpdateState.CHECKING)
         Thread {
             try {
                 val request = Request.Builder().url(BuildConfig.UPDATE_MANIFEST_URL)
                     .header("Accept", "application/vnd.github+json").build()
                 val release = http.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) error("Could not check releases.")
+                    if (!response.isSuccessful) error("Could not check releases. Please try again.")
                     Gson().fromJson(response.body!!.string(), Map::class.java)
                 }
                 val tag = release["tag_name"]?.toString()?.removePrefix("v") ?: "0"
                 val assetList = release["assets"] as? List<*> ?: emptyList<Any>()
                 val apk = assetList.mapNotNull { it as? Map<*, *> }
                     .firstOrNull { it["name"]?.toString()?.endsWith(".apk", true) == true }
-                val url = apk?.get("browser_download_url")?.toString()
+                val url = apk?.get("browser_download_url"]?.toString()
                 if (apk == null || url.isNullOrBlank()) {
-                    message("You're on OAFLIX ${BuildConfig.VERSION_NAME}. No installable update is published yet.")
+                    status("No installable update is published yet.", UpdateState.IDLE)
                 } else if (compareVersions(tag, BuildConfig.VERSION_NAME) <= 0) {
-                    message("You're using the latest OAFLIX version.")
+                    availableRelease = null
+                    status("You're using the latest OAFLIX version.", UpdateState.IDLE)
                 } else {
-                    message("OAFLIX $tag is available. Downloading update…")
-                    val req = DownloadManager.Request(Uri.parse(url))
-                        .setTitle("OAFLIX update")
-                        .setDescription("Downloading OAFLIX $tag")
-                        .setMimeType("application/vnd.android.package-archive")
-                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "OAFLIX-update.apk")
-                    queuedId = downloads.enqueue(req)
+                    availableRelease = ReleaseInfo(tag, url)
+                    status("OAFLIX $tag is available. Tap UPDATE to install it.", UpdateState.AVAILABLE)
                 }
             } catch (e: Exception) {
-                message(e.message ?: "Update check failed. Please try again.")
+                status(e.message ?: "Update check failed. Please try again.", UpdateState.IDLE)
             }
         }.start()
+    }
+
+    fun downloadUpdate() {
+        val release = availableRelease ?: run {
+            checkForUpdates()
+            return
+        }
+        status("Downloading OAFLIX ${release.version}…", UpdateState.DOWNLOADING)
+        try {
+            val request = DownloadManager.Request(Uri.parse(release.apkUrl))
+                .setTitle("OAFLIX update")
+                .setDescription("Downloading OAFLIX ${release.version}")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "OAFLIX-update.apk")
+            queuedId = downloads.enqueue(request)
+        } catch (e: Exception) {
+            status(e.message ?: "Could not start the update download. Please try again.", UpdateState.AVAILABLE)
+        }
     }
 
     fun register() {
@@ -67,16 +94,16 @@ class UpdateManager(private val context: Context, private val onMessage: (String
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != queuedId) return
                 val uri = downloads.getUriForDownloadedFile(queuedId) ?: run {
-                    message("The update download failed. Please retry.")
+                    status("The update download failed. Tap UPDATE to retry.", UpdateState.AVAILABLE)
                     return
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-                    message("Allow OAFLIX to install updates, then tap Check for updates again.")
+                    status("Allow OAFLIX to install updates, then tap UPDATE again.", UpdateState.AVAILABLE)
                     context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     return
                 }
-                message("Update downloaded. Opening Android installer…")
+                status("Update downloaded. Opening Android's secure installer…", UpdateState.INSTALLING)
                 val install = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 context.startActivity(install)
@@ -86,7 +113,10 @@ class UpdateManager(private val context: Context, private val onMessage: (String
             IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
-    fun unregister() { receiver?.let { runCatching { context.unregisterReceiver(it) } }; receiver = null }
+    fun unregister() {
+        receiver?.let { runCatching { context.unregisterReceiver(it) } }
+        receiver = null
+    }
 
     private fun compareVersions(a: String, b: String): Int {
         val x = a.split(".").map { it.toIntOrNull() ?: 0 }
