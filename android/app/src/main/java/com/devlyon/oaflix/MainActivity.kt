@@ -1,6 +1,23 @@
 package com.devlyon.oaflix
 
 import android.os.Bundle
+import android.Manifest
+import android.os.Build
+import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Help
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Logout
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -477,17 +494,13 @@ class MainActivity : ComponentActivity() {
                                             }
                                         )
                                         "Help" -> HelpSupportScreen()
-                                        "App Settings" -> AppSettingsScreen()
+                                        "App Settings" -> AppSettingsScreen { navigateTo("Notifications") }
                                         "App Updates" -> UpdatesScreen(updateMessage, checkingUpdate, {
                                             checkingUpdate = true
                                             updateMessage = "Checking the official OAFLIX release…"
                                             updater.checkAndDownload()
                                         })
-                                        "Notifications" -> EmptyFeatureScreen(
-                                            "You're all caught up",
-                                            "Important OAFLIX account and app updates will appear here.",
-                                            "◉"
-                                        )
+                                        "Notifications" -> NotificationSettingsScreen()
                                         else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie ->
                                             val next = movie.id !in likedIds
                                             lifecycleScope.launch {
@@ -566,20 +579,15 @@ private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: (
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onBack != null) {
-            Text("‹", color = White, fontSize = 34.sp, modifier = Modifier.clickable(onClick = onBack).padding(end = 12.dp))
+            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = White) }
         } else {
             Text("O", color = Accent, fontSize = 42.sp, lineHeight = 44.sp,
                 fontWeight = FontWeight.Black, modifier = Modifier.padding(end = 12.dp))
         }
         Text(title, color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f), maxLines = 1)
-        Text("↓", color = White, fontSize = 26.sp, modifier = Modifier
-            .clip(RoundedCornerShape(50)).clickable(onClick = onDownloads).padding(horizontal = 10.dp, vertical = 5.dp))
-        Box {
-            Text("◉", color = White, fontSize = 25.sp, modifier = Modifier
-                .clip(RoundedCornerShape(50)).clickable(onClick = onNotifications).padding(start = 8.dp, end = 3.dp, top = 5.dp, bottom = 5.dp))
-            Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(RoundedCornerShape(50)).background(Accent))
-        }
+        IconButton(onClick = onDownloads) { Icon(Icons.Filled.Download, contentDescription = "Downloads", tint = White) }
+        IconButton(onClick = onNotifications) { Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = White) }
     }
 }
 
@@ -600,8 +608,13 @@ private fun FloatingViewerNavigation(selected: String, onSelect: (String) -> Uni
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Text(tabMarks[tab] ?: "•", color = if (active) White else Color(0xFFAAAAAA),
-                    fontSize = if (active) 23.sp else 21.sp, lineHeight = 25.sp)
+                Icon(when (tab) {
+                    "Home" -> Icons.Filled.Home
+                    "Discover" -> Icons.Filled.Explore
+                    "My List" -> Icons.Filled.Favorite
+                    "Downloads" -> Icons.Filled.Download
+                    else -> Icons.Filled.Person
+                }, contentDescription = tab, tint = if (active) White else Color(0xFFAAAAAA), modifier = Modifier.size(24.dp))
                 Text(tab, color = if (active) White else Color(0xFFB8B8B8),
                     fontSize = 9.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1)
@@ -1092,7 +1105,14 @@ private fun ProfileAction(title: String, description: String, mark: String, onCl
             .clickable(onClick = onClick).padding(horizontal = 15.dp, vertical = 17.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(mark, color = White, fontSize = 23.sp, modifier = Modifier.width(39.dp))
+        Icon(when (title) {
+            "App Settings" -> Icons.Filled.Settings
+            "Account & Security" -> Icons.Filled.Person
+            "Watch History" -> Icons.Filled.History
+            "Help & Support" -> Icons.Filled.Help
+            "App Updates" -> Icons.Filled.SystemUpdate
+            else -> Icons.Filled.Logout
+        }, contentDescription = title, tint = White, modifier = Modifier.size(24.dp).width(39.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             Text(description, color = Color(0xFFBDBDBD), fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
@@ -1149,34 +1169,59 @@ private fun WatchHistoryScreen(
 }
 
 @Composable
-private fun AppSettingsScreen() {
+private fun AppSettingsScreen(onNotifications: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("oaflix_viewer_settings", android.content.Context.MODE_PRIVATE) }
     var videoQuality by remember { mutableStateOf(prefs.getString("video_quality", "Auto") ?: "Auto") }
     var wifiOnly by remember { mutableStateOf(prefs.getBoolean("wifi_only", true)) }
+    val volumes = remember { context.getExternalFilesDirs(android.os.Environment.DIRECTORY_MOVIES).filterNotNull().filter { android.os.Environment.getExternalStorageState(it) == android.os.Environment.MEDIA_MOUNTED } }
+    val hasSdCard = volumes.any { android.os.Environment.isExternalStorageRemovable(it) }
+    val storageOptions = if (hasSdCard) listOf("Phone Storage", "SD Card") else listOf("Phone Storage")
+    var storageLocation by remember { mutableStateOf(prefs.getString("download_storage", "Phone Storage") ?: "Phone Storage") }
+    if (storageLocation == "SD Card" && !hasSdCard) storageLocation = "Phone Storage"
     Column(Modifier.fillMaxSize().padding(18.dp)) {
         Text("App Settings", fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
         Text("Your viewing and download preferences", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
         Text("PLAYBACK", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        SettingChoice("Video quality", videoQuality, listOf("Auto", "Data Saver", "Standard", "High")) {
-            videoQuality = it; prefs.edit().putString("video_quality", it).apply()
-        }
-        Text("Autoplay will be available when episodic titles are supported in the OAFLIX catalogue.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+        SettingChoice("Video quality", videoQuality, listOf("Auto", "Data Saver", "Standard", "High")) { videoQuality = it; prefs.edit().putString("video_quality", it).apply() }
+        Text("Autoplay is available when episodic titles are supported in the OAFLIX catalogue.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
         Text("DOWNLOADS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 22.dp))
-        SettingToggle("Wi-Fi only", "Prevent downloads over mobile data.", wifiOnly) {
-            wifiOnly = it; prefs.edit().putBoolean("wifi_only", it).apply()
-        }
+        SettingChoice("Save downloads to", storageLocation, storageOptions) { storageLocation = it; prefs.edit().putString("download_storage", it).apply() }
+        Text(if (hasSdCard) "Choose phone memory or your removable SD card. Existing downloads stay where they are." else "No removable SD card is currently available. Downloads will use phone storage.", color = Muted, fontSize = 11.sp)
+        SettingToggle("Wi-Fi only", "Prevent downloads over mobile data.", wifiOnly) { wifiOnly = it; prefs.edit().putBoolean("wifi_only", it).apply() }
         Text("Download quality follows the video source supplied for each title.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
         Text("NOTIFICATIONS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 22.dp))
-        Text("Control OAFLIX notifications in your Android system settings.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp, bottom = 8.dp))
-        OutlinedButton(onClick = {
-            val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-            context.startActivity(intent)
-        }, modifier = Modifier.fillMaxWidth()) { Text("MANAGE NOTIFICATIONS") }
+        Text("Choose notification preferences and manage Android permission and sound settings.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp, bottom = 8.dp))
+        OutlinedButton(onClick = onNotifications, modifier = Modifier.fillMaxWidth()) { Text("NOTIFICATION PREFERENCES") }
         Text("STORAGE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 22.dp))
-        Text("Manage individual offline titles from the Downloads tab. Downloads expire seven days after completion.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
-        Text("Preferences are saved on this device.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 20.dp))
+        Text("Manage individual offline titles from Downloads. Downloads expire seven days after completion.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+@Composable
+private fun NotificationSettingsScreen() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("oaflix_viewer_settings", android.content.Context.MODE_PRIVATE) }
+    var releases by remember { mutableStateOf(prefs.getBoolean("notify_releases", true)) }
+    var account by remember { mutableStateOf(prefs.getBoolean("notify_account", true)) }
+    var downloadAlerts by remember { mutableStateOf(prefs.getBoolean("notify_downloads", true)) }
+    var allowed by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled() && (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> allowed = granted && NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Text("Notifications", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Choose what OAFLIX is allowed to notify you about.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
+        SettingToggle("New releases", "Updates when new titles are announced.", releases) { releases = it; prefs.edit().putBoolean("notify_releases", it).apply() }
+        SettingToggle("Account & app updates", "Important account and app information.", account) { account = it; prefs.edit().putBoolean("notify_account", it).apply() }
+        SettingToggle("Download alerts", "When an offline download finishes or fails.", downloadAlerts) { downloadAlerts = it; prefs.edit().putBoolean("notify_downloads", it).apply() }
+        Text(if (allowed) "Android notifications are allowed." else "Android notifications are blocked or not yet allowed.", color = if (allowed) Color(0xFF7BD88F) else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 18.dp))
+        Button(onClick = {
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+        }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Text(if (allowed) "MANAGE ANDROID NOTIFICATIONS" else "ALLOW NOTIFICATIONS")
+        }
+        Text("Notification sound is controlled by Android's OAFLIX notification channel. Use Android settings above to enable, mute or change the sound. Sound has no separate runtime permission.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
+        Text("These preferences are saved locally. Actual push alerts require the OAFLIX notification service to be connected.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 14.dp))
     }
 }
 
