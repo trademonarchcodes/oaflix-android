@@ -1,6 +1,10 @@
 package com.devlyon.oaflix
 
 import android.os.Bundle
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.media.AudioAttributes
+import android.provider.Settings
 import android.Manifest
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -79,8 +83,29 @@ private val tabMarks = mapOf("Home" to "⌂", "Discover" to "⌕", "My List" to 
 class MainActivity : ComponentActivity() {
     private val api by lazy { OaflixApi(this) }
 
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java)
+        val sound = Settings.System.DEFAULT_NOTIFICATION_URI
+        val audio = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
+        val channels = listOf(
+            Triple("oaflix_releases", "New releases", "OAFLIX title announcements"),
+            Triple("oaflix_account", "Account and app updates", "Important OAFLIX account information"),
+            Triple("oaflix_downloads", "Download alerts", "Offline download progress and completion")
+        )
+        channels.forEach { (id, name, description) ->
+            val channel = NotificationChannel(id, name, NotificationManager.IMPORTANCE_DEFAULT).apply {
+                this.description = description
+                setSound(sound, audio)
+                enableVibration(true)
+            }
+            manager.createNotificationChannel(channel)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        createNotificationChannels()
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
         @Suppress("DEPRECATION")
@@ -413,8 +438,10 @@ class MainActivity : ComponentActivity() {
                                                     try {
                                                         val url = withContext(Dispatchers.IO) { api.uploadProfileAvatar(this@MainActivity, uri) }
                                                         withContext(Dispatchers.IO) { api.saveProfile(profileName, url) }
-                                                        profileAvatar = "$url?updated=${System.currentTimeMillis()}"
-                                                        featureMessage = "Profile photo updated."
+                                                        val refreshed = withContext(Dispatchers.IO) { api.currentUserDetails() }
+                                                        profileName = refreshed["display_name"].orEmpty()
+                                                        profileAvatar = refreshed["avatar_url"].orEmpty() + "?updated=${System.currentTimeMillis()}"
+                                                        featureMessage = "Profile photo updated and saved to your OAFLIX account."
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not upload profile photo." }
                                                     busy = false
                                                 }
