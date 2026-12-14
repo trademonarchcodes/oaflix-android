@@ -996,6 +996,31 @@ private fun ProfileScreen(email: String, displayName: String, avatarUrl: String,
 }
 
 @Composable
+private fun EditProfileScreen(
+    displayName: String, avatarUrl: String, onBack: () -> Unit,
+    onPickPhoto: (Uri) -> Unit, onSave: (String) -> Unit, busy: Boolean
+) {
+    var name by remember(displayName) { mutableStateOf(displayName) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let(onPickPhoto)
+    }
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Text("‹  BACK", color = White, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 8.dp))
+        Text("Edit Profile", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 16.dp))
+        Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(116.dp).clip(RoundedCornerShape(26.dp)).background(PanelSoft), contentAlignment = Alignment.Center) {
+                if (avatarUrl.isNotBlank()) AsyncImage(model = avatarUrl, contentDescription = "Profile photo", modifier = Modifier.fillMaxSize())
+                else Text("☺", color = White, fontSize = 64.sp)
+            }
+        }
+        OutlinedButton(onClick = { photoPicker.launch("image/*") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("CHOOSE PROFILE PHOTO") }
+        Text("Images are resized and compressed before upload.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 22.dp))
+        Button(onClick = { onSave(name) }, enabled = !busy && name.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 18.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text(if (busy) "SAVING…" else "SAVE PROFILE") }
+    }
+}
+
+@Composable
 private fun ProfileAction(title: String, description: String, mark: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Color(0xFF242424))
@@ -1146,28 +1171,47 @@ private fun SupportAction(title: String, detail: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AccountScreen(email: String, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("‹  BACK", color = White, fontWeight = FontWeight.Bold,
-            modifier = Modifier.clickable(onClick = onBack).padding(vertical = 8.dp))
-        Text("Account", color = White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.padding(top = 16.dp))
-        Text("Your OAFLIX sign-in details.", color = Muted, fontSize = 13.sp,
-            modifier = Modifier.padding(top = 5.dp, bottom = 22.dp))
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Panel).padding(17.dp)) {
-            Text("EMAIL ADDRESS", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp)
-            Text(email.ifBlank { "Account email unavailable" }, color = White, fontSize = 15.sp,
-                modifier = Modifier.padding(top = 8.dp))
+private fun AccountScreen(
+    email: String, createdAt: String, onBack: () -> Unit,
+    onChangeEmail: (String, String) -> Unit, onChangePassword: (String, String) -> Unit,
+    busy: Boolean, message: String
+) {
+    var currentPassword by remember { mutableStateOf("") }
+    var newEmail by remember(email) { mutableStateOf(email) }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    val createdLabel = remember(createdAt) {
+        runCatching {
+            java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy")
+                .withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.parse(createdAt))
+        }.getOrDefault("Unavailable")
+    }
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(bottom = 30.dp)) {
+        item {
+            Text("‹  BACK", color = White, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 8.dp))
+            Text("Account & Security", color = White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 16.dp))
+            Text("Manage your sign-in details securely.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Panel).padding(17.dp)) {
+                Text("CURRENT EMAIL", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text(email.ifBlank { "Account email unavailable" }, color = White, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("MEMBER SINCE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 17.dp))
+                Text(createdLabel, color = White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                Text("OAFLIX ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
+            }
+            Text("CHANGE EMAIL", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp))
+            OutlinedTextField(value = newEmail, onValueChange = { newEmail = it }, label = { Text("New email address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Text("CHANGE PASSWORD", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp))
+            OutlinedTextField(value = newPassword, onValueChange = { newPassword = it }, label = { Text("New password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = confirmPassword, onValueChange = { confirmPassword = it }, label = { Text("Confirm new password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().padding(top = 9.dp))
+            Text("Confirm your current password before either change. Email updates require verification.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
+            OutlinedTextField(value = currentPassword, onValueChange = { currentPassword = it }, label = { Text("Current password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().padding(top = 9.dp))
+            Button(onClick = { onChangeEmail(currentPassword, newEmail) }, enabled = !busy && currentPassword.isNotBlank() && newEmail.contains("@") && newEmail.trim() != email, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("UPDATE EMAIL") }
+            Button(onClick = { onChangePassword(currentPassword, newPassword) }, enabled = !busy && currentPassword.isNotBlank() && newPassword.length >= 8 && newPassword == confirmPassword, modifier = Modifier.fillMaxWidth().padding(top = 9.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("UPDATE PASSWORD") }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp), color = Accent)
+            if (message.isNotBlank()) Text(message, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+            Text("For account deletion, contact OAFLIX support so your identity can be verified and account data handled safely.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 22.dp))
+            Text("Support  •  oaflixofficial@gmail.com", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Panel).padding(17.dp)) {
-            Text("APP VERSION", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp)
-            Text("OAFLIX ${BuildConfig.VERSION_NAME}", color = White, fontSize = 15.sp,
-                modifier = Modifier.padding(top = 8.dp))
-        }
-        Text("Support  •  oaflixofficial@gmail.com", color = Muted, fontSize = 12.sp,
-            modifier = Modifier.padding(top = 17.dp))
     }
 }
 
