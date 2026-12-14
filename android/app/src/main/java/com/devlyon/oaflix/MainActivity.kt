@@ -156,10 +156,10 @@ class MainActivity : ComponentActivity() {
             }
             BackHandler(enabled = selected != null || selectedTab != "Home") { goBack() }
             var updateMessage by remember { mutableStateOf("Check for the latest official OAFLIX release.") }
-            var checkingUpdate by remember { mutableStateOf(false) }
-            val updater = remember { UpdateManager(this@MainActivity) {
-                updateMessage = it
-                checkingUpdate = false
+            var updateState by remember { mutableStateOf(UpdateState.IDLE) }
+            val updater = remember { UpdateManager(this@MainActivity) { message, state ->
+                updateMessage = message
+                updateState = state
             } }
             DisposableEffect(Unit) { updater.register(); onDispose { updater.unregister() } }
 
@@ -522,10 +522,12 @@ class MainActivity : ComponentActivity() {
                                         )
                                         "Help" -> HelpSupportScreen()
                                         "App Settings" -> AppSettingsScreen { navigateTo("Notification Preferences") }
-                                        "App Updates" -> UpdatesScreen(updateMessage, checkingUpdate, {
-                                            checkingUpdate = true
-                                            updateMessage = "Checking the official OAFLIX release…"
-                                            updater.checkAndDownload()
+                                        "App Updates" -> UpdatesScreen(updateMessage, updateState, {
+                                            when (updateState) {
+                                                UpdateState.AVAILABLE -> updater.downloadUpdate()
+                                                UpdateState.IDLE -> updater.checkForUpdates()
+                                                else -> Unit
+                                            }
                                         })
                                         "Notification Inbox" -> NotificationInboxScreen()
                                         "Notification Preferences" -> NotificationSettingsScreen()
@@ -1408,7 +1410,15 @@ private fun AccountScreen(
 }
 
 @Composable
-private fun UpdatesScreen(message: String, checking: Boolean, onCheck: () -> Unit) {
+private fun UpdatesScreen(message: String, state: UpdateState, onCheck: () -> Unit) {
+    val busy = state == UpdateState.CHECKING || state == UpdateState.DOWNLOADING || state == UpdateState.INSTALLING
+    val buttonLabel = when (state) {
+        UpdateState.CHECKING -> "CHECKING OAFLIX…"
+        UpdateState.AVAILABLE -> "UPDATE"
+        UpdateState.DOWNLOADING -> "DOWNLOADING…"
+        UpdateState.INSTALLING -> "INSTALLING…"
+        UpdateState.IDLE -> "CHECK FOR UPDATES"
+    }
     Column(Modifier.fillMaxSize().padding(22.dp)) {
         Text("App Updates", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
         Text("Stay up to date with the latest OAFLIX experience.", color = Muted, modifier = Modifier.padding(top = 5.dp, bottom = 24.dp))
@@ -1419,8 +1429,8 @@ private fun UpdatesScreen(message: String, checking: Boolean, onCheck: () -> Uni
             Text("One tap. That's all.", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text("We'll check the official release, download an available update and open Android's secure installer.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(20.dp))
-            Button(onClick = onCheck, enabled = !checking, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text(if (checking) "CHECKING OAFLIX…" else "CHECK FOR UPDATES", fontWeight = FontWeight.Bold) }
-            if (checking) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp), color = Accent)
+            Button(onClick = onCheck, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text(buttonLabel, fontWeight = FontWeight.Bold) }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp), color = Accent)
             Text(message, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 14.dp))
         }
         Text("Updates are downloaded from the official OAFLIX Android release channel and must pass Android signature verification before installation.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 18.dp))
