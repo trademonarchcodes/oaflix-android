@@ -420,8 +420,7 @@ class MainActivity : ComponentActivity() {
                                                     busy = true
                                                     try {
                                                         withContext(Dispatchers.IO) { api.changeEmail(current, next) }
-                                                        accountEmail = next.trim()
-                                                        featureMessage = "Confirmation email sent. Verify the new address to complete the change."
+                                                        featureMessage = "Confirmation email sent. Verify the new address, then sign in with it."
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not update email." }
                                                     busy = false
                                                 }
@@ -1282,9 +1281,6 @@ private fun AccountScreen(
             Text("Support  •  oaflixofficial@gmail.com", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         }
     }
-}
-
-
     if (showDeleteConfirm) AlertDialog(
         onDismissRequest = { showDeleteConfirm = false; deletePassword = "" },
         title = { Text("Permanently delete account?") },
@@ -1297,6 +1293,8 @@ private fun AccountScreen(
         confirmButton = { TextButton(onClick = { val pass = deletePassword; showDeleteConfirm = false; deletePassword = ""; onDelete(pass) }, enabled = deletePassword.isNotBlank() && !busy) { Text("DELETE PERMANENTLY", color = Accent) } },
         dismissButton = { TextButton(onClick = { showDeleteConfirm = false; deletePassword = "" }) { Text("CANCEL") } }
     )
+}
+
 @Composable
 private fun UpdatesScreen(message: String, checking: Boolean, onCheck: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(22.dp)) {
