@@ -133,6 +133,12 @@ class OaflixApi(context: Context) {
             .post(body).header("Prefer", "resolution=merge-duplicates,return=minimal").build())
     }
 
+    fun offlineVideoUrl(movie: Movie): String {
+        val path = movie.videoPath
+        return if (!path.isNullOrBlank()) signedStorageUrl(path, validAccessToken(), 604800)
+        else movie.video ?: throw IOException("This title is not available to download yet.")
+    }
+
     fun watchProgress(): Map<String, Long> {
         val token = validAccessToken()
         val userId = currentUserId(token)
@@ -193,7 +199,8 @@ class OaflixApi(context: Context) {
                 director = row["director"]?.toString(), producer = row["producer"]?.toString(),
                 runtimeMinutes = (row["runtime_minutes"] as? Number)?.toInt(),
                 contentRating = row["content_rating"]?.toString(), cast = cast,
-                featured = row["is_featured"] as? Boolean ?: false
+                featured = row["is_featured"] as? Boolean ?: false,
+                videoPath = videoPath.takeIf { it.isNotBlank() }
             )
         }
     }
