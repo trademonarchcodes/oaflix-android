@@ -1,0 +1,117 @@
+package com.devlyon.oaflix
+
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.database.Cursor
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import java.io.File
+
+data class OfflineEntry(
+    val movie: Movie,
+    val downloadId: Long,
+    val filePath: String,
+    val createdAt: Long,
+    val expiresAt: Long = 0L,
+    val status: String = "Queued",
+    val progress: Int = 0
+)
+
+class OfflineDownloadManager(context: Context) {
+    private val app = context.applicationContext
+    private val manager = app.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    private val prefs = app.getSharedPreferences("oaflix_offline", Context.MODE_PRIVATE)
+    private val gson = Gson()
+    private val type = object : TypeToken<List<OfflineEntry>>() {}.type
+
+    private fun read(): MutableList<OfflineEntry> =
+        runCatching { gson.fromJson<List<OfflineEntry>>(prefs.getString("entries", "[]"), type)?.toMutableList() }
+            .getOrNull() ?: mutableListOf()
+
+    private fun write(entries: List<OfflineEntry>) {
+        prefs.edit().putString("entries", gson.toJson(entries)).apply()
+    }
+
+    fun enqueue(movie: Movie): String {
+        val url = movie.video ?: return "This title is not available to download yet."
+        val entries = read()
+        if (entries.any { it.movie.id == movie.id }) return "This title is already in your downloads."
+        val dir = app.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+            ?: return "Device storage is unavailable."
+        val folder = File(dir, "OAFLIX").apply { mkdirs() }
+        val file = File(folder, "${movie.id}.mp4")
+        val request = DownloadManager.Request(Uri.parse(url))
+            .setTitle(movie.title)
+            .setDescription("Downloading for offline viewing")
+            .setMimeType("video/mp4")
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(false)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+            .setDestinationUri(Uri.fromFile(file))
+        val id = manager.enqueue(request)
+        entries.add(OfflineEntry(movie, id, file.absolutePath, System.currentTimeMillis()))
+        write(entries)
+        return "Download added. It will be available here when complete."
+    }
+
+    fun list(): List<OfflineEntry> {
+        val now = System.currentTimeMillis()
+        val kept = mutableListOf<OfflineEntry>()
+        val result = mutableListOf<OfflineEntry>()
+        read().forEach { entry ->
+            val cursor: Cursor? = manager.query(DownloadManager.Query().setFilterById(entry.downloadId))
+            var status = "Queued"
+            var progress = 0
+            var exists = false
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    exists = true
+                    val state = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    val downloaded = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                    val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                    progress = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0
+                    status = when (state) {
+                        DownloadManager.STATUS_SUCCESSFUL -> "Ready"
+                        DownloadManager.STATUS_FAILED -> "Failed"
+                        DownloadManager.STATUS_PAUSED -> "Paused"
+                        DownloadManager.STATUS_RUNNING -> "Downloading"
+                        else -> "Queued"
+                    }
+                }
+            }
+            if (!exists || status == "Failed") {
+                File(entry.filePath).delete()
+                manager.remove(entry.downloadId)
+            } else if (status == "Ready") {
+                val expiry = if (entry.expiresAt == 0L) now + 7L * 24 * 60 * 60 * 1000 else entry.expiresAt
+                if (now >= expiry) {
+                    File(entry.filePath).delete()
+                    manager.remove(entry.downloadId)
+                } else {
+                    val updated = entry.copy(expiresAt = expiry, status = status, progress = 100)
+                    kept.add(updated); result.add(updated)
+                }
+            } else {
+                val updated = entry.copy(status = status, progress = progress)
+                kept.add(updated); result.add(updated)
+            }
+        }
+        write(kept)
+        return result
+    }
+
+    fun localUri(movieId: String): Uri? {
+        val entry = list().firstOrNull { it.movie.id == movieId && it.status == "Ready" } ?: return null
+        return manager.getUriForDownloadedFile(entry.downloadId)
+    }
+
+    fun remove(movieId: String) {
+        val entries = read()
+        val target = entries.firstOrNull { it.movie.id == movieId } ?: return
+        manager.remove(target.downloadId)
+        File(target.filePath).delete()
+        write(entries.filterNot { it.movie.id == movieId })
+    }
+}
