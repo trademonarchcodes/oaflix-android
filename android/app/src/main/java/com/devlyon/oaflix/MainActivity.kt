@@ -1,6 +1,7 @@
 package com.devlyon.oaflix
 
 import android.os.Bundle
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -30,6 +31,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private val Ink = Color(0xFF080A12)
@@ -45,7 +47,7 @@ data class Movie(
     val backdrop: String? = null, val genres: List<String> = emptyList(),
     val director: String? = null, val producer: String? = null,
     val runtimeMinutes: Int? = null, val contentRating: String? = null,
-    val cast: List<String> = emptyList(), val featured: Boolean = false
+    val cast: List<String> = emptyList(), val featured: Boolean = false, val videoPath: String? = null
 )
 
 private val viewerTabs = listOf("Home", "Discover", "My List", "Downloads", "Profile")
@@ -65,6 +67,12 @@ class MainActivity : ComponentActivity() {
             var error by remember { mutableStateOf("") }
             var notice by remember { mutableStateOf("") }
             var movies by remember { mutableStateOf<List<Movie>>(emptyList()) }
+            var likedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var watchPositions by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+            var offlineEntries by remember { mutableStateOf<List<OfflineEntry>>(emptyList()) }
+            var offlineUris by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
+            var featureMessage by remember { mutableStateOf("") }
+            val offlineManager = remember { OfflineDownloadManager(this@MainActivity) }
             var selected by remember { mutableStateOf<Movie?>(null) }
             var query by remember { mutableStateOf("") }
             var selectedTab by remember { mutableStateOf("Home") }
@@ -80,7 +88,15 @@ class MainActivity : ComponentActivity() {
                 if (signedIn) {
                     busy = true
                     try {
-                        movies = withContext(Dispatchers.IO) { api.movies() }
+                        val loaded = withContext(Dispatchers.IO) {
+                            Triple(api.movies(), api.likedMovieIds(), api.watchProgress())
+                        }
+                        movies = loaded.first
+                        likedIds = loaded.second
+                        watchPositions = loaded.third
+                        offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
+                        offlineUris = offlineEntries.filter { it.status == "Ready" }
+                            .mapNotNull { entry -> offlineManager.localUri(entry.movie.id)?.let { entry.movie.id to it } }.toMap()
                         error = ""
                     } catch (e: Exception) {
                         error = e.message ?: "Could not load your OAFLIX account."
@@ -92,12 +108,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val videoUrl = selected?.video
+            val videoUrl = selected?.let { offlineUris[it.id]?.toString() ?: it.video }
             val player = remember(videoUrl) {
                 if (videoUrl.isNullOrBlank()) null else ExoPlayer.Builder(this@MainActivity).build().apply {
                     setMediaItem(MediaItem.fromUri(videoUrl))
                     prepare()
                     playWhenReady = true
+                }
+            }
+            LaunchedEffect(player, selected?.id) {
+                val id = selected?.id
+                val resumeAt = id?.let { watchPositions[it] } ?: 0L
+                if (resumeAt > 0L) player?.seekTo(resumeAt)
+                while (player != null && id != null) {
+                    delay(15_000)
+                    if (player.isPlaying) {
+                        val position = player.currentPosition
+                        val duration = player.duration.coerceAtLeast(0L)
+                        withContext(Dispatchers.IO) { runCatching { api.saveWatchProgress(id, position, duration) } }
+                    }
                 }
             }
             DisposableEffect(player) { onDispose { player?.release() } }
@@ -147,7 +176,33 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     } else if (selected != null) {
-                        MovieDetail(movie = selected!!, player = player, onBack = { selected = null })
+                        MovieDetail(
+                            movie = selected!!, player = player,
+                            isLiked = selected!!.id in likedIds,
+                            downloadStatus = offlineEntries.firstOrNull { it.movie.id == selected!!.id }?.status,
+                            onToggleLike = {
+                                val target = selected!!
+                                val next = target.id !in likedIds
+                                lifecycleScope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { api.setMovieLiked(target.id, next) }
+                                        likedIds = if (next) likedIds + target.id else likedIds - target.id
+                                        featureMessage = if (next) "Added to My List." else "Removed from My List."
+                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not update My List." }
+                                }
+                            },
+                            onDownload = {
+                                val target = selected!!
+                                lifecycleScope.launch {
+                                    try {
+                                        val url = withContext(Dispatchers.IO) { api.offlineVideoUrl(target) }
+                                        featureMessage = withContext(Dispatchers.IO) { offlineManager.enqueue(target, url) }
+                                        offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
+                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not start download." }
+                                }
+                            },
+                            onBack = { selected = null }
+                        )
                     } else {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
                             val wide = maxWidth >= 700.dp
@@ -159,10 +214,37 @@ class MainActivity : ComponentActivity() {
                                         onSignOut = { api.signOut(); signedIn = false; selected = null }
                                     )
                                     when (selectedTab) {
-                                        "Home" -> HomeScreen(movies, busy, error, { selected = it }, { selectedTab = "Discover" })
+                                        "Home" -> HomeScreen(
+                                            movies, movies.filter { it.id in watchPositions.keys }, watchPositions,
+                                            busy, error, { selected = it }, { selectedTab = "Discover" }
+                                        )
                                         "Discover" -> DiscoverScreen(movies, query, { query = it }, { selected = it })
-                                        "My List" -> EmptyFeatureScreen("Your list starts here", "Save movies and series to keep your next watch close.", "♡")
-                                        "Downloads" -> EmptyFeatureScreen("Watch anywhere", "Your offline downloads will live here. Downloads will expire after seven days.", "↓")
+                                        "My List" -> MovieCollectionScreen(
+                                            "My List", movies.filter { it.id in likedIds },
+                                            { selected = it }, emptyText = "Save a film with the ♡ button and it will appear here."
+                                        )
+                                        "Downloads" -> DownloadsScreen(
+                                            offlineEntries,
+                                            onPlay = { entry ->
+                                                val uri = offlineManager.localUri(entry.movie.id)
+                                                if (uri != null) {
+                                                    offlineUris = offlineUris + (entry.movie.id to uri)
+                                                    selected = entry.movie
+                                                }
+                                            },
+                                            onRemove = { id ->
+                                                lifecycleScope.launch {
+                                                    withContext(Dispatchers.IO) { offlineManager.remove(id) }
+                                                    offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
+                                                    offlineUris = offlineUris - id
+                                                }
+                                            },
+                                            onRefresh = {
+                                                lifecycleScope.launch {
+                                                    offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
+                                                }
+                                            }
+                                        )
                                         "Profile" -> ProfileScreen({ selectedTab = "App Updates" }, { api.signOut(); signedIn = false })
                                         "App Updates" -> UpdatesScreen(updateMessage, checkingUpdate, {
                                             checkingUpdate = true
