@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -69,6 +71,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             var email by remember { mutableStateOf("") }
             var accountEmail by remember { mutableStateOf("") }
+            var profileName by remember { mutableStateOf("") }
+            var profileAvatar by remember { mutableStateOf("") }
+            var accountCreatedAt by remember { mutableStateOf("") }
+            var viewedDates by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
             var password by remember { mutableStateOf("") }
             var signedIn by remember { mutableStateOf(api.hasSession()) }
             var showLoginReveal by remember { mutableStateOf(false) }
@@ -98,7 +104,7 @@ class MainActivity : ComponentActivity() {
             fun goBack() {
                 if (selected != null) { selected = null; playingTrailer = false; return }
                 // Profile sections always return directly to the Profile page.
-                if (selectedTab in listOf("Account", "History", "App Settings", "App Updates", "Help")) {
+                if (selectedTab in listOf("Account", "History", "App Settings", "App Updates", "Help", "Edit Profile")) {
                     selectedTab = "Profile"
                     screenBackStack.clear()
                     return
@@ -155,7 +161,12 @@ class MainActivity : ComponentActivity() {
                         likedIds = loaded.second
                         watchPositions = loaded.third
                         viewedIds = withContext(Dispatchers.IO) { api.viewedMovieIds() }
-                        accountEmail = withContext(Dispatchers.IO) { runCatching { api.currentUserEmail().orEmpty() }.getOrDefault("") }
+                        viewedDates = withContext(Dispatchers.IO) { api.viewedMovieDates() }
+                        val details = withContext(Dispatchers.IO) { api.currentUserDetails() }
+                        accountEmail = details["email"].orEmpty()
+                        accountCreatedAt = details["created_at"].orEmpty()
+                        profileName = details["display_name"].orEmpty().ifBlank { accountEmail.substringBefore("@") }
+                        profileAvatar = details["avatar_url"].orEmpty()
                         offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
                         offlineUris = offlineEntries.filter { it.status == "Ready" }
                             .mapNotNull { entry -> offlineManager.localUri(entry.movie.id)?.let { entry.movie.id to it } }.toMap()
@@ -314,7 +325,7 @@ class MainActivity : ComponentActivity() {
                                         title = if (selectedTab == "Profile") "My OAFLIX" else selectedTab,
                                         onDownloads = { navigateTo("Downloads") },
                                         onNotifications = { navigateTo("Notifications") },
-                                        onBack = if (selectedTab in listOf("Account", "History", "App Updates", "App Settings", "Help", "Notifications")) ({ goBack() }) else null
+                                        onBack = if (selectedTab in listOf("Account", "History", "App Updates", "App Settings", "Help", "Notifications", "Edit Profile")) ({ goBack() }) else null
                                     )
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                     when (selectedTab) {
