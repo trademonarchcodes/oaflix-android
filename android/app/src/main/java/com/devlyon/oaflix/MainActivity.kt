@@ -1,7 +1,5 @@
 package com.devlyon.oaflix
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,7 +18,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -31,18 +33,21 @@ private val Panel = Color(0xFF17171F)
 private val Accent = Color(0xFFE5093B)
 private val Muted = Color(0xFF9B9BA8)
 
-data class Movie(val id:String, val title:String, val synopsis:String?, val poster:String?, val video:String?)
+data class Movie(val id: String, val title: String, val synopsis: String?, val poster: String?, val video: String?)
 
 class MainActivity : ComponentActivity() {
     private val api by lazy { OaflixApi(this) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             var email by remember { mutableStateOf("") }
             var password by remember { mutableStateOf("") }
             var signedIn by remember { mutableStateOf(api.hasSession()) }
+            var creatingAccount by remember { mutableStateOf(false) }
             var busy by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf("") }
+            var notice by remember { mutableStateOf("") }
             var movies by remember { mutableStateOf<List<Movie>>(emptyList()) }
             var selected by remember { mutableStateOf<Movie?>(null) }
             var query by remember { mutableStateOf("") }
@@ -53,10 +58,27 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(signedIn) {
                 if (signedIn) {
                     busy = true
-                    try { movies = withContext(Dispatchers.IO) { api.movies() } }
-                    catch (e: Exception) { error = e.message ?: "Could not load the catalogue." }
+                    try {
+                        movies = withContext(Dispatchers.IO) { api.movies() }
+                        error = ""
+                    } catch (e: Exception) {
+                        error = e.message ?: "Could not load the catalogue."
+                        if (!api.hasSession()) signedIn = false
+                    }
                     busy = false
                 }
+            }
+
+            val videoUrl = selected?.video
+            val player = remember(videoUrl) {
+                if (videoUrl.isNullOrBlank()) null else ExoPlayer.Builder(this@MainActivity).build().apply {
+                    setMediaItem(MediaItem.fromUri(videoUrl))
+                    prepare()
+                    playWhenReady = true
+                }
+            }
+            DisposableEffect(player) {
+                onDispose { player?.release() }
             }
 
             MaterialTheme(colorScheme = darkColorScheme(
@@ -71,67 +93,102 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Text("OAFLIX", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Black)
                             Text("YOUR NEXT OBSESSION STARTS HERE", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.height(42.dp))
-                            Text("Welcome back.", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                            Text("Sign in to enter a new world.", color = Muted)
-                            Spacer(Modifier.height(24.dp))
+                            Spacer(Modifier.height(38.dp))
+                            Text(if (creatingAccount) "Join the universe." else "Welcome back.", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                            Text(if (creatingAccount) "Create your free OAFLIX account." else "Sign in to enter a new world.", color = Muted)
+                            Spacer(Modifier.height(22.dp))
                             OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             Spacer(Modifier.height(12.dp))
                             OutlinedTextField(password, { password = it }, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
-                            if (error.isNotBlank()) Text(error, color = Color(0xFFFF758C), modifier = Modifier.padding(top=12.dp))
-                            Spacer(Modifier.height(20.dp))
-                            Button(onClick = {
-                                busy = true; error = ""
-                                lifecycleScope.launch {
-                                    try { withContext(Dispatchers.IO) { api.signIn(email.trim(), password) }; signedIn = true }
-                                    catch (e: Exception) { error = e.message ?: "Sign in failed." }
-                                    busy = false
-                                }
-                            }, enabled = !busy && email.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor=Accent)) {
-                                Text(if (busy) "PLEASE WAIT…" else "SIGN IN")
+                            if (error.isNotBlank()) Text(error, color = Color(0xFFFF758C), modifier = Modifier.padding(top = 12.dp))
+                            if (notice.isNotBlank()) Text(notice, color = Color(0xFF8FE3B0), modifier = Modifier.padding(top = 12.dp))
+                            Spacer(Modifier.height(18.dp))
+                            Button(
+                                onClick = {
+                                    busy = true
+                                    error = ""
+                                    notice = ""
+                                    lifecycleScope.launch {
+                                        try {
+                                            val result = withContext(Dispatchers.IO) {
+                                                if (creatingAccount) api.signUp(email.trim(), password)
+                                                else { api.signIn(email.trim(), password); "Welcome back to OAFLIX!" }
+                                            }
+                                            if (api.hasSession()) signedIn = true else notice = result
+                                        } catch (e: Exception) {
+                                            error = e.message ?: if (creatingAccount) "Account creation failed." else "Sign in failed."
+                                        }
+                                        busy = false
+                                    }
+                                },
+                                enabled = !busy && email.isNotBlank() && password.length >= 6,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                            ) {
+                                Text(if (busy) "PLEASE WAIT…" else if (creatingAccount) "CREATE FREE ACCOUNT" else "SIGN IN")
                             }
-                            Text("Free to watch. No subscriptions.", color = Muted, modifier = Modifier.padding(top=20.dp))
+                            TextButton(onClick = { creatingAccount = !creatingAccount; error = ""; notice = "" }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                                Text(if (creatingAccount) "Already have an account? Sign in" else "New to OAFLIX? Create account", color = Color.White)
+                            }
+                            Text("Free to watch. No subscriptions.", color = Muted, modifier = Modifier.padding(top = 10.dp))
                         }
                     } else if (selected != null) {
-                        Column(Modifier.fillMaxSize().padding(20.dp)) {
-                            Text("← BACK", color=Accent, modifier=Modifier.clickable { selected=null }.padding(vertical=12.dp))
-                            Text(selected!!.title, fontSize=28.sp, fontWeight=FontWeight.Bold)
-                            Text(selected!!.synopsis ?: "Discover this title on OAFLIX.", color=Muted, modifier=Modifier.padding(vertical=14.dp))
-                            Button(onClick = {
-                                selected!!.video?.let { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
-                                    ?: run { error = "This title is not available to stream yet." }
-                            }, colors=ButtonDefaults.buttonColors(containerColor=Accent)) { Text("PLAY NOW") }
-                            if (error.isNotBlank()) Text(error, color=Color(0xFFFF758C))
+                        val movie = selected!!
+                        Column(Modifier.fillMaxSize().padding(16.dp)) {
+                            Text("← BACK", color = Accent, modifier = Modifier.clickable { selected = null }.padding(vertical = 12.dp))
+                            Text(movie.title, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            Text(movie.synopsis ?: "Discover this title on OAFLIX.", color = Muted, modifier = Modifier.padding(vertical = 14.dp))
+                            if (player != null) {
+                                AndroidView(
+                                    factory = { context ->
+                                        PlayerView(context).apply {
+                                            this.player = player
+                                            useController = true
+                                            layoutParams = android.view.ViewGroup.LayoutParams(
+                                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().weight(1f)
+                                )
+                            } else {
+                                Box(Modifier.fillMaxWidth().weight(1f).background(Panel, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                                    Text("This title is not available to stream yet.", color = Muted)
+                                }
+                            }
                         }
                     } else {
                         Column(Modifier.fillMaxSize()) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal=20.dp, vertical=18.dp), verticalAlignment=Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("OAFLIX", fontSize=28.sp, fontWeight=FontWeight.Black)
-                                    Text("A NEW WORLD AWAITS", color=Accent, fontSize=10.sp, fontWeight=FontWeight.Bold)
+                                    Text("OAFLIX", fontSize = 28.sp, fontWeight = FontWeight.Black)
+                                    Text("A NEW WORLD AWAITS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
-                                Column(horizontalAlignment=Alignment.End) {
-                                    Text("CHECK FOR UPDATES", color=Accent, fontSize=10.sp, fontWeight=FontWeight.Bold, modifier=Modifier.clickable { updater.checkAndDownload() }.padding(6.dp))
-                                    Text("SIGN OUT", color=Muted, modifier=Modifier.clickable { api.signOut(); signedIn=false }.padding(6.dp))
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("CHECK FOR UPDATES", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { updater.checkAndDownload() }.padding(6.dp))
+                                    Text("SIGN OUT", color = Muted, modifier = Modifier.clickable { api.signOut(); signedIn = false }.padding(6.dp))
                                 }
                             }
-                            Text("Find your next universe.", fontSize=25.sp, fontWeight=FontWeight.Bold, modifier=Modifier.padding(horizontal=20.dp))
-                            if (updateMessage.isNotBlank()) Text(updateMessage, color=Muted, fontSize=11.sp, modifier=Modifier.padding(horizontal=20.dp, vertical=4.dp))
-                            OutlinedTextField(query, { query=it }, placeholder={Text("Search movies")}, modifier=Modifier.fillMaxWidth().padding(16.dp), singleLine=true)
-                            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color=Accent)
-                            LazyColumn(contentPadding=PaddingValues(start=16.dp,end=16.dp,bottom=28.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Text("Find your next universe.", fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
+                            if (updateMessage.isNotBlank()) Text(updateMessage, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                            OutlinedTextField(query, { query = it }, placeholder = { Text("Search movies") }, modifier = Modifier.fillMaxWidth().padding(16.dp), singleLine = true)
+                            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
+                            LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 items(movies.filter { it.title.contains(query, true) }) { movie ->
-                                    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).clickable { selected=movie }.padding(10.dp), verticalAlignment=Alignment.CenterVertically) {
-                                        AsyncImage(model=movie.poster, contentDescription=movie.title, modifier=Modifier.size(width=88.dp,height=124.dp))
+                                    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).clickable { selected = movie }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        AsyncImage(model = movie.poster, contentDescription = movie.title, modifier = Modifier.size(width = 88.dp, height = 124.dp))
                                         Spacer(Modifier.width(14.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text(movie.title, fontWeight=FontWeight.Bold, fontSize=17.sp)
-                                            Text(movie.synopsis ?: "An OAFLIX original experience.", color=Muted, maxLines=3, fontSize=12.sp, modifier=Modifier.padding(top=6.dp))
-                                            Text("EXPLORE  →", color=Accent, fontSize=11.sp, fontWeight=FontWeight.Bold, modifier=Modifier.padding(top=10.dp))
+                                            Text(movie.title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                                            Text(movie.synopsis ?: "An OAFLIX original experience.", color = Muted, maxLines = 3, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                                            Text("EXPLORE  →", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
                                         }
                                     }
                                 }
-                                if (!busy && movies.isEmpty()) item { Text(error.ifBlank { "Your next obsession is on its way." }, color=Muted) }
+                                if (!busy && movies.isEmpty()) item {
+                                    Text(error.ifBlank { "Your next obsession is on its way." }, color = Muted)
+                                }
                             }
                         }
                     }
