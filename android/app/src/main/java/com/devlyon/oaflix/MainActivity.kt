@@ -60,8 +60,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.BLACK
+        window.navigationBarColor = android.graphics.Color.BLACK
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = 0
         setContent {
             var email by remember { mutableStateOf("") }
+            var accountEmail by remember { mutableStateOf("") }
             var password by remember { mutableStateOf("") }
             var signedIn by remember { mutableStateOf(api.hasSession()) }
             var showLoginReveal by remember { mutableStateOf(false) }
@@ -129,6 +134,7 @@ class MainActivity : ComponentActivity() {
                         likedIds = loaded.second
                         watchPositions = loaded.third
                         viewedIds = withContext(Dispatchers.IO) { api.viewedMovieIds() }
+                        accountEmail = withContext(Dispatchers.IO) { runCatching { api.currentUserEmail().orEmpty() }.getOrDefault("") }
                         offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
                         offlineUris = offlineEntries.filter { it.status == "Ready" }
                             .mapNotNull { entry -> offlineManager.localUri(entry.movie.id)?.let { entry.movie.id to it } }.toMap()
@@ -327,8 +333,10 @@ class MainActivity : ComponentActivity() {
                                         "Profile" -> ProfileScreen(
                                             { selectedTab = "App Updates" },
                                             { selectedTab = "History" },
+                                            { selectedTab = "Account" },
                                             { api.signOut(); signedIn = false }
                                         )
+                                        "Account" -> AccountScreen(accountEmail) { selectedTab = "Profile" }
                                         "History" -> MovieCollectionScreen(
                                             "Watch history",
                                             viewedIds.mapNotNull { id -> movies.firstOrNull { it.id == id } },
@@ -343,7 +351,7 @@ class MainActivity : ComponentActivity() {
                                         "Notifications" -> EmptyFeatureScreen(
                                             "You're all caught up",
                                             "Important OAFLIX account and app updates will appear here.",
-                                            "♧"
+                                            "◉"
                                         )
                                         else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie ->
                                             val next = movie.id !in likedIds
@@ -508,7 +516,7 @@ private fun HomeScreen(
                         )
                     ))
                     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 17.dp, vertical = 19.dp)) {
-                        Text("OAFLIX ORIGINAL", color = White, fontSize = 9.sp,
+                        Text(if (hero.featured) "FEATURED ON OAFLIX" else "NOW ON OAFLIX", color = White, fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp)
                         Text(hero.title.uppercase(), color = White, fontSize = 30.sp, lineHeight = 33.sp,
                             fontWeight = FontWeight.Black, maxLines = 2,
@@ -843,7 +851,7 @@ private fun DownloadsScreen(
 }
 
 @Composable
-private fun ProfileScreen(onUpdates: () -> Unit, onHistory: () -> Unit, onSignOut: () -> Unit) {
+private fun ProfileScreen(onUpdates: () -> Unit, onHistory: () -> Unit, onAccount: () -> Unit, onSignOut: () -> Unit) {
     val context = LocalContext.current
     LazyColumn(
         Modifier.fillMaxSize().background(Ink),
@@ -879,6 +887,7 @@ private fun ProfileScreen(onUpdates: () -> Unit, onHistory: () -> Unit, onSignOu
         }
         item { Spacer(Modifier.height(5.dp)) }
         item { ProfileAction("App Settings", "Updates and app information", "⚙", onUpdates) }
+        item { ProfileAction("Account", "View your OAFLIX account details", "◉", onAccount) }
         item { ProfileAction("Watch History", "Find titles you've recently opened", "◷", onHistory) }
         item { ProfileAction("Help", "Contact oaflixofficial@gmail.com", "?", {
             runCatching {
@@ -910,6 +919,32 @@ private fun ProfileAction(title: String, description: String, mark: String, onCl
             Text(description, color = Color(0xFFBDBDBD), fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
         }
         Text("›", color = White, fontSize = 25.sp)
+    }
+}
+
+@Composable
+private fun AccountScreen(email: String, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Text("‹  BACK", color = White, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clickable(onClick = onBack).padding(vertical = 8.dp))
+        Text("Account", color = White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(top = 16.dp))
+        Text("Your OAFLIX sign-in details.", color = Muted, fontSize = 13.sp,
+            modifier = Modifier.padding(top = 5.dp, bottom = 22.dp))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Panel).padding(17.dp)) {
+            Text("EMAIL ADDRESS", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp)
+            Text(email.ifBlank { "Account email unavailable" }, color = White, fontSize = 15.sp,
+                modifier = Modifier.padding(top = 8.dp))
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Panel).padding(17.dp)) {
+            Text("APP VERSION", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp)
+            Text("OAFLIX ${BuildConfig.VERSION_NAME}", color = White, fontSize = 15.sp,
+                modifier = Modifier.padding(top = 8.dp))
+        }
+        Text("Support  •  oaflixofficial@gmail.com", color = Muted, fontSize = 12.sp,
+            modifier = Modifier.padding(top = 17.dp))
     }
 }
 
