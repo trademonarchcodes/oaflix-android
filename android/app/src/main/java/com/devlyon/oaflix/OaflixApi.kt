@@ -107,6 +107,24 @@ class OaflixApi(context: Context) {
         return rows.mapNotNull { it["movie_id"]?.toString() }.toSet()
     }
 
+    fun recordMovieView(movieId: String) {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val body = gson.toJson(mapOf("movie_id" to movieId, "user_id" to userId))
+            .toRequestBody("application/json".toMediaType())
+        execute(request("/rest/v1/movie_views", token).post(body)
+            .header("Prefer", "return=minimal").build())
+    }
+
+    fun viewedMovieIds(): List<String> {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val path = "/rest/v1/movie_views?select=movie_id&user_id=eq.$userId&order=created_at.desc"
+        val rows: List<Map<String, Any?>> = gson.fromJson(execute(request(path, token).get().build()),
+            object : TypeToken<List<Map<String, Any?>>>() {}.type)
+        return rows.mapNotNull { it["movie_id"]?.toString() }.distinct()
+    }
+
     fun setMovieLiked(movieId: String, liked: Boolean) {
         val token = validAccessToken()
         val userId = currentUserId(token)
