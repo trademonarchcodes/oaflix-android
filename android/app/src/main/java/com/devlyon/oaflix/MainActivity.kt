@@ -1559,16 +1559,33 @@ private fun HelpSupportScreen() {
 
 @Composable
 private fun SupportAction(icon: String, title: String, detail: String, action: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Panel)
-        .clickable(onClick = onClick).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFF351014)), contentAlignment = Alignment.Center) {
-            Text(icon, color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    Row(
+        Modifier.fillMaxWidth()
+            .height(86.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFFB51224), Color(0xFF74101B), Color(0xFF351014))))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 17.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(48.dp).clip(RoundedCornerShape(15.dp))
+                .background(Color.White.copy(alpha = 0.13f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(icon, color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
-        Column(Modifier.weight(1f).padding(start = 13.dp)) {
-            Text(title, color = White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(detail, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(title, color = White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+            Text(detail, color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp,
+                modifier = Modifier.padding(top = 4.dp))
         }
-        Text("$action  ›", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+        Box(
+            Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text(action, color = White, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+        }
     }
 }
 
