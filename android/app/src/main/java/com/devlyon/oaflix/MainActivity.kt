@@ -371,6 +371,7 @@ class MainActivity : ComponentActivity() {
                                             { navigateTo("History") },
                                             { navigateTo("Account") },
                                             { navigateTo("Help") },
+                                            { navigateTo("App Updates") },
                                             { showSignOutDialog = true }
                                         )
                                         "Account" -> AccountScreen(accountEmail) { goBack() }
@@ -928,7 +929,7 @@ private fun DownloadsScreen(
 }
 
 @Composable
-private fun ProfileScreen(onUpdates: () -> Unit, onHistory: () -> Unit, onAccount: () -> Unit, onHelp: () -> Unit, onSignOut: () -> Unit) {
+private fun ProfileScreen(onSettings: () -> Unit, onHistory: () -> Unit, onAccount: () -> Unit, onHelp: () -> Unit, onAppUpdates: () -> Unit, onSignOut: () -> Unit) {
     val context = LocalContext.current
     LazyColumn(
         Modifier.fillMaxSize().background(Ink),
@@ -963,10 +964,11 @@ private fun ProfileScreen(onUpdates: () -> Unit, onHistory: () -> Unit, onAccoun
             }
         }
         item { Spacer(Modifier.height(5.dp)) }
-        item { ProfileAction("App Settings", "Updates and app information", "⚙", onUpdates) }
-        item { ProfileAction("Account", "View your OAFLIX account details", "◉", onAccount) }
+        item { ProfileAction("App Settings", "Playback, downloads and notifications", "⚙", onSettings) }
+        item { ProfileAction("Account & Security", "Manage your OAFLIX account", "◉", onAccount) }
         item { ProfileAction("Watch History", "Find titles you've recently opened", "◷", onHistory) }
         item { ProfileAction("Help & Support", "Email, WhatsApp and X support", "?", onHelp) }
+        item { ProfileAction("App Updates", "Check for the latest OAFLIX version", "↑", onAppUpdates) }
         item { ProfileAction("Sign Out", "Sign out of this device", "↗", onSignOut) }
         item {
             Text("OAFLIX  •  VERSION ${BuildConfig.VERSION_NAME}\nDeveloped by DEVLYON",
