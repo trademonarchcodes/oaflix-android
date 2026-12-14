@@ -275,7 +275,7 @@ class MainActivity : ComponentActivity() {
                                     when (selectedTab) {
                                         "Home" -> HomeScreen(
                                             movies, movies.filter { it.id in watchPositions.keys }, watchPositions,
-                                            busy, error, { selected = it }, { selectedTab = "Discover" }
+                                            movies.filter { it.id in likedIds }, busy, error, { selected = it }, { selectedTab = "Discover" }
                                         )
                                         "Discover" -> DiscoverScreen(movies, query, { query = it }, { selected = it }, {
                                              lifecycleScope.launch {
@@ -329,7 +329,7 @@ class MainActivity : ComponentActivity() {
                                             updateMessage = "Checking the official OAFLIX release…"
                                             updater.checkAndDownload()
                                         })
-                                        else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, busy, error, { selected = it }, { selectedTab = "Discover" })
+                                        else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { selectedTab = "Discover" })
                                     }
                                     }
                                     if (!wide) {
@@ -447,7 +447,7 @@ private fun Sidebar(selected: String, onSelect: (String) -> Unit) {
 @Composable
 private fun HomeScreen(
     movies: List<Movie>, continueWatching: List<Movie>, positions: Map<String, Long>,
-    busy: Boolean, error: String, onMovie: (Movie) -> Unit, onDiscover: () -> Unit
+    likedMovies: List<Movie>, busy: Boolean, error: String, onMovie: (Movie) -> Unit, onDiscover: () -> Unit
 ) {
     val hero = movies.firstOrNull { it.featured } ?: movies.firstOrNull()
     LazyColumn(
@@ -542,6 +542,16 @@ private fun HomeScreen(
         if (featured.isNotEmpty()) {
             item { HomeSectionHeading("HANDPICKED FOR YOU", "Featured on OAFLIX") }
             item { MovieRail(featured, onMovie) }
+        }
+        val tasteSeeds = (likedMovies + continueWatching).distinctBy { it.id }
+        val tasteGenres = tasteSeeds.flatMap { it.genres }.distinct()
+        val recommendations = movies.filter { candidate ->
+            candidate.id !in tasteSeeds.map { it.id }.toSet() &&
+                tasteGenres.any { it in candidate.genres }
+        }.take(12)
+        if (recommendations.isNotEmpty()) {
+            item { HomeSectionHeading("BASED ON WHAT YOU LOVE", "Recommended for you") }
+            item { MovieRail(recommendations, onMovie) }
         }
         if (movies.isNotEmpty()) {
             item { HomeSectionHeading("THE OAFLIX COLLECTION", "Explore the library") }
