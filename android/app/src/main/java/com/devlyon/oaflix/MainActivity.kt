@@ -383,7 +383,7 @@ private fun UpdatesScreen(message: String, checking: Boolean, onCheck: () -> Uni
         Text("Stay up to date with the latest OAFLIX experience.", color = Muted, modifier = Modifier.padding(top = 5.dp, bottom = 24.dp))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Panel).padding(20.dp)) {
             Text("OAFLIX", fontSize = 25.sp, fontWeight = FontWeight.Black)
-            Text("INSTALLED VERSION  \${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 5.dp))
+            Text("INSTALLED VERSION  ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 5.dp))
             Spacer(Modifier.height(20.dp))
             Text("One tap. That's all.", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text("We'll check the official release, download an available update and open Android's secure installer.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
