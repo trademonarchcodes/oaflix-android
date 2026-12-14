@@ -340,7 +340,7 @@ private fun MovieDetail(movie: Movie, player: ExoPlayer?, onBack: () -> Unit) {
         Text("←  BACK", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 12.dp))
         Text(movie.title, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
         Text(movie.synopsis ?: "Discover this title on OAFLIX.", color = Muted, modifier = Modifier.padding(vertical = 14.dp))
-        if (player != null) AndroidView(factory = { context -> PlayerView(context).apply { this.player = player; useController = true }, modifier = Modifier.fillMaxWidth().weight(1f))
+        if (player != null) AndroidView(factory = { context -> PlayerView(context).apply { this.player = player; useController = true } }, modifier = Modifier.fillMaxWidth().weight(1f))
         else Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(Panel), contentAlignment = Alignment.Center) { Text("This title is not available to stream yet.", color = Muted) }
     }
 }
