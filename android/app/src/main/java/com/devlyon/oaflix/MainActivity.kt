@@ -333,17 +333,33 @@ class MainActivity : ComponentActivity() {
                                     }
                                     }
                                     if (!wide) {
-                                        NavigationBar(containerColor = Panel, contentColor = White) {
+                                        NavigationBar(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            containerColor = Color(0xFF101522),
+                                            contentColor = White,
+                                            tonalElevation = 18.dp
+                                        ) {
                                             viewerTabs.forEach { tab ->
+                                                val active = selectedTab == tab
                                                 NavigationBarItem(
-                                                    selected = selectedTab == tab,
+                                                    selected = active,
                                                     onClick = { selectedTab = tab },
-                                                    icon = { Text(tabMarks[tab] ?: "•", fontSize = 21.sp) },
-                                                    label = { Text(tab, fontSize = 10.sp) },
+                                                    icon = {
+                                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                            Text(tabMarks[tab] ?: "•", fontSize = if (active) 23.sp else 21.sp,
+                                                                color = if (active) Cyan else Muted)
+                                                            if (active) Box(Modifier.padding(top = 2.dp).width(17.dp).height(2.dp)
+                                                                .clip(RoundedCornerShape(2.dp)).background(Accent))
+                                                        }
+                                                    },
+                                                    label = { Text(tab, fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium) },
+                                                    alwaysShowLabel = true,
                                                     colors = NavigationBarItemDefaults.colors(
-                                                        selectedIconColor = Accent, selectedTextColor = White,
-                                                        indicatorColor = Accent.copy(alpha = 0.16f),
-                                                        unselectedIconColor = Muted, unselectedTextColor = Muted
+                                                        selectedIconColor = Cyan,
+                                                        selectedTextColor = White,
+                                                        indicatorColor = Accent.copy(alpha = 0.14f),
+                                                        unselectedIconColor = Muted,
+                                                        unselectedTextColor = Muted
                                                     )
                                                 )
                                             }
