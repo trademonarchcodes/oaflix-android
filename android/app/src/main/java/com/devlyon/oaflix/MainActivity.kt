@@ -1482,8 +1482,11 @@ private fun DownloadsScreen(
                     Column(Modifier.weight(1f)) {
                         Text(entry.movie.title, fontWeight = FontWeight.Bold, maxLines = 2)
                         Text(if (entry.status == "Ready") "READY • EXPIRES IN 7 DAYS" else "${entry.status} • ${entry.progress}%", color = Cyan, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
-                        if (entry.status != "Ready") LinearProgressIndicator(progress = { entry.progress / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
-                        else TextButton(onClick = { onPlay(entry) }) { Text("PLAY OFFLINE") }
+                        if (entry.status != "Ready") {
+                            if (entry.progress > 0) LinearProgressIndicator(progress = { entry.progress / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
+                            else LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
+                            if (entry.status.startsWith("Waiting for Wi-Fi")) Text("Connect to Wi-Fi or turn off Wi-Fi-only in App Settings.", color = Muted, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
+                        } else TextButton(onClick = { onPlay(entry) }) { Text("PLAY OFFLINE") }
                     }
                     TextButton(onClick = { onRemove(entry.movie.id) }) { Text("REMOVE", color = Muted) }
                 }
