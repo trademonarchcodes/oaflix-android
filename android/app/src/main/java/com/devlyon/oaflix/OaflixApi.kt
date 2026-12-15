@@ -361,7 +361,7 @@ class OaflixApi(context: Context) {
 
     fun movies(): List<Movie> {
         val token = validAccessToken()
-        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path,playback_sources,subtitle_tracks&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
+        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path,playback_sources,subtitle_tracks,content_type,parent_content_id,season_number,episode_number,part_number,episode_title&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
         val json = execute(request(path, token).get().build())
         val type = object : TypeToken<List<Map<String, Any?>>>() {}.type
         val rows: List<Map<String, Any?>> = gson.fromJson(json, type)
@@ -430,7 +430,13 @@ class OaflixApi(context: Context) {
                 trailer = trailer,
                 trailerPath = trailerPath.takeIf { it.isNotBlank() },
                 playbackSources = playbackSources,
-                subtitles = subtitles
+                subtitles = subtitles,
+                contentType = row["content_type"]?.toString() ?: "movie",
+                parentContentId = row["parent_content_id"]?.toString(),
+                seasonNumber = (row["season_number"] as? Number)?.toInt(),
+                episodeNumber = (row["episode_number"] as? Number)?.toInt(),
+                partNumber = (row["part_number"] as? Number)?.toInt(),
+                episodeTitle = row["episode_title"]?.toString()
             )
         }
     }
