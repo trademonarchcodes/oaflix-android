@@ -231,7 +231,7 @@ class MainActivity : ComponentActivity() {
             fun goBack() {
                 if (selected != null) { selected = null; playingTrailer = false; return }
                 // Profile sections always return directly to the Profile page.
-                if (selectedTab in listOf("Account", "History", "App Settings", "App Updates", "Help", "Edit Profile", "Notification Preferences")) {
+                if (selectedTab in listOf("Account", "History", "App Settings", "App Updates", "Help", "Edit Profile", "Notification Preferences", "Viewer Feedback", "Become a Creator")) {
                     selectedTab = "Profile"
                     screenBackStack.clear()
                     return
@@ -703,7 +703,7 @@ class MainActivity : ComponentActivity() {
                                         onDownloads = { navigateTo("Downloads") },
                                         onNotifications = { navigateTo("Notification Inbox") },
                                         unreadNotifications = viewerNotifications.count { !it.read },
-                                        onBack = if (selectedTab in listOf("Account", "History", "App Updates", "App Settings", "Help", "Notification Inbox", "Notification Preferences", "Edit Profile")) ({ goBack() }) else null
+                                        onBack = if (selectedTab in listOf("Account", "History", "App Updates", "App Settings", "Help", "Notification Inbox", "Notification Preferences", "Edit Profile", "Viewer Feedback", "Become a Creator")) ({ goBack() }) else null
                                     )
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                     when (selectedTab) {
@@ -763,7 +763,36 @@ class MainActivity : ComponentActivity() {
                                             { navigateTo("Account") },
                                             { navigateTo("Help") },
                                             { navigateTo("App Updates") },
+                                            { navigateTo("Viewer Feedback") },
+                                            { navigateTo("Become a Creator") },
                                             { showSignOutDialog = true }
+                                        )
+                                        "Viewer Feedback" -> ViewerFeedbackScreen(
+                                            busy = busy, message = featureMessage,
+                                            onBack = { goBack() },
+                                            onSubmit = { category, subject, message ->
+                                                lifecycleScope.launch {
+                                                    busy = true; featureMessage = ""
+                                                    try {
+                                                        withContext(Dispatchers.IO) { api.submitViewerFeedback(category, subject, message) }
+                                                        featureMessage = "Thank you. Your feedback has been sent to the OAFLIX team."
+                                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not send feedback. Please try again." }
+                                                    busy = false
+                                                }
+                                            }
+                                        )
+                                        "Become a Creator" -> CreatorApplicationScreen(
+                                            busy = busy, message = featureMessage, onBack = { goBack() },
+                                            onSubmit = { name, whatsapp, phone, email, introduction ->
+                                                lifecycleScope.launch {
+                                                    busy = true; featureMessage = ""
+                                                    try {
+                                                        withContext(Dispatchers.IO) { api.submitCreatorApplication(name, whatsapp, phone, email, introduction) }
+                                                        featureMessage = "Your Creator application has been submitted. The OAFLIX team will contact you."
+                                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not submit your application. Please try again." }
+                                                    busy = false
+                                                }
+                                            }
                                         )
                                         "Edit Profile" -> EditProfileScreen(
                                             profileName, profileAvatar, featureMessage, { goBack() },
@@ -1751,7 +1780,7 @@ private fun DownloadsScreen(
 }
 
 @Composable
-private fun ProfileScreen(email: String, displayName: String, avatarUrl: String, onEdit: () -> Unit, onSettings: () -> Unit, onHistory: () -> Unit, onAccount: () -> Unit, onHelp: () -> Unit, onAppUpdates: () -> Unit, onSignOut: () -> Unit) {
+private fun ProfileScreen(email: String, displayName: String, avatarUrl: String, onEdit: () -> Unit, onSettings: () -> Unit, onHistory: () -> Unit, onAccount: () -> Unit, onHelp: () -> Unit, onAppUpdates: () -> Unit, onFeedback: () -> Unit, onCreatorApplication: () -> Unit, onSignOut: () -> Unit) {
     val context = LocalContext.current
     LazyColumn(
         Modifier.fillMaxSize().background(Ink),
@@ -1794,6 +1823,8 @@ private fun ProfileScreen(email: String, displayName: String, avatarUrl: String,
         item { ProfileAction("Account & Security", "Manage your OAFLIX account", "◉", onAccount) }
         item { ProfileAction("Watch History", "Find titles you've recently opened", "◷", onHistory) }
         item { ProfileAction("Help & Support", "Email, WhatsApp and X support", "?", onHelp) }
+        item { ProfileAction("Send Feedback", "Share suggestions or report a problem", "✉", onFeedback) }
+        item { ProfileAction("Become a Creator", "Apply to publish your films on OAFLIX", "✦", onCreatorApplication) }
         item { ProfileAction("App Updates", "Check for the latest OAFLIX version", "↑", onAppUpdates) }
         item { ProfileAction("Sign Out", "Sign out of this device", "↗", onSignOut) }
         item {
@@ -2028,6 +2059,70 @@ private fun SettingToggle(title: String, description: String, checked: Boolean, 
             Text(description, color = Muted, fontSize = 10.sp)
         }
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun ViewerFeedbackScreen(
+    busy: Boolean, message: String, onBack: () -> Unit,
+    onSubmit: (String, String, String) -> Unit
+) {
+    var category by remember { mutableStateOf("general") }
+    var subject by remember { mutableStateOf("") }
+    var details by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().background(Ink).padding(18.dp)) {
+        TextButton(onClick = onBack) { Text("‹  BACK TO PROFILE", color = Accent) }
+        Text("We value your voice.", color = White, fontSize = 27.sp, fontWeight = FontWeight.Black)
+        Text("Tell us what you love, what needs work, or what you'd like to see next.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp, bottom = 18.dp))
+        Text("FEEDBACK TYPE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        var expanded by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(category.replace('_',' ').uppercase(), color = White)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                listOf("general", "suggestion", "problem", "playback", "account").forEach { option ->
+                    DropdownMenuItem(text = { Text(option.replace('_',' ').uppercase()) }, onClick = { category = option; expanded = false })
+                }
+            }
+        }
+        OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text("Subject") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+        OutlinedTextField(value = details, onValueChange = { details = it }, label = { Text("Your feedback") }, minLines = 5, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+        if (message.isNotBlank()) Text(message, color = if (message.startsWith("Thank")) Color(0xFF79D99A) else Accent, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+        Button(onClick = { onSubmit(category, subject, details) }, enabled = !busy && subject.isNotBlank() && details.isNotBlank(),
+            modifier = Modifier.fillMaxWidth().padding(top = 18.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Text(if (busy) "SENDING…" else "SEND FEEDBACK")
+        }
+    }
+}
+
+@Composable
+private fun CreatorApplicationScreen(
+    busy: Boolean, message: String, onBack: () -> Unit,
+    onSubmit: (String, String, String, String, String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var whatsapp by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var introduction by remember { mutableStateOf("") }
+    val hasContact = whatsapp.isNotBlank() || phone.isNotBlank() || email.isNotBlank()
+    Column(Modifier.fillMaxSize().background(Ink).padding(18.dp)) {
+        TextButton(onClick = onBack) { Text("‹  BACK TO PROFILE", color = Accent) }
+        Text("Your story belongs here.", color = White, fontSize = 27.sp, fontWeight = FontWeight.Black)
+        Text("Interested in publishing films or series on OAFLIX? Send us your details and our team will review your request.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp, bottom = 15.dp))
+        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Text("ADD AT LEAST ONE WAY TO CONTACT YOU", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp, bottom = 7.dp))
+        OutlinedTextField(value = whatsapp, onValueChange = { whatsapp = it }, label = { Text("WhatsApp number (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Call number (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email address (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        OutlinedTextField(value = introduction, onValueChange = { introduction = it }, label = { Text("Tell us about your work (optional)") }, minLines = 3, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        Text("You can provide WhatsApp, call, email, or all three. One contact method is required.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+        if (message.isNotBlank()) Text(message, color = if (message.startsWith("Your Creator")) Color(0xFF79D99A) else Accent, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+        Button(onClick = { onSubmit(name, whatsapp, phone, email, introduction) }, enabled = !busy && name.isNotBlank() && hasContact,
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Text(if (busy) "SUBMITTING…" else "SUBMIT CREATOR REQUEST")
+        }
     }
 }
 
