@@ -112,7 +112,7 @@ data class Movie(
     val playbackSources: List<PlaybackRendition> = emptyList(), val subtitles: List<ViewerSubtitle> = emptyList(),
     val contentType: String = "movie", val parentContentId: String? = null,
     val seasonNumber: Int? = null, val episodeNumber: Int? = null,
-    val partNumber: Int? = null, val episodeTitle: String? = null
+    val partNumber: Int? = null, val episodeTitle: String? = null, val isAvailable: Boolean = true
 )
 
 data class PlaybackRendition(val label: String, val height: Int, val path: String, val default: Boolean = false)
@@ -485,15 +485,15 @@ class MainActivity : ComponentActivity() {
                     } else if (selected != null) {
                         val selectedMovie = selected!!
                         val relatedItems = when (selectedMovie.contentType) {
-                            "episode" -> movies.filter { it.contentType == "episode" && it.parentContentId == selectedMovie.parentContentId }
+                            "episode" -> movies.filter { it.contentType == "episode" && it.parentContentId == selectedMovie.parentContentId && it.isAvailable }
                                 .sortedWith(compareBy<Movie> { it.seasonNumber ?: 0 }.thenBy { it.episodeNumber ?: 0 })
-                            "movie_part" -> movies.filter { it.contentType == "movie_part" && it.parentContentId == selectedMovie.parentContentId }
+                            "movie_part" -> movies.filter { it.contentType == "movie_part" && it.parentContentId == selectedMovie.parentContentId && it.isAvailable }
                                 .sortedBy { it.partNumber ?: 0 }
-                            "movie" -> movies.filter { it.contentType == "movie_part" && it.parentContentId == selectedMovie.id }
+                            "movie" -> movies.filter { it.contentType == "movie_part" && it.parentContentId == selectedMovie.id && it.isAvailable }
                                 .sortedBy { it.partNumber ?: 0 }
                             else -> emptyList()
                         }
-                        val seriesEpisodes = if (selectedMovie.contentType == "series") movies.filter { it.contentType == "episode" && it.parentContentId == selectedMovie.id }
+                        val seriesEpisodes = if (selectedMovie.contentType == "series") movies.filter { it.contentType == "episode" && it.parentContentId == selectedMovie.id && it.isAvailable }
                             .sortedWith(compareBy<Movie> { it.seasonNumber ?: 0 }.thenBy { it.episodeNumber ?: 0 }) else emptyList()
                         val movieParts = if (selectedMovie.contentType == "movie") relatedItems else emptyList()
                         MovieDetail(
