@@ -453,7 +453,7 @@ class OaflixApi(context: Context) {
                 audioTracks = audioTracks,
                 introStartSeconds = (row["intro_start_seconds"] as? Number)?.toInt(),
                 introEndSeconds = (row["intro_end_seconds"] as? Number)?.toInt(),
-                introVideoPath = introVideoPath.takeIf { it.isNotBlank() },
+                introVideoPath = introVideoPath.takeIf { it.isNotBlank() && row["content_type"]?.toString() != "series" },
                 contentType = row["content_type"]?.toString() ?: "movie",
                 parentContentId = row["parent_content_id"]?.toString(),
                 seasonNumber = (row["season_number"] as? Number)?.toInt(),
