@@ -1398,6 +1398,41 @@ private fun FullscreenPlayerScreen(
     var showVolume by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf("") }
     var controlsVisible by remember { mutableStateOf(true) }
+    val gestureContext = LocalContext.current
+    val latestPlayer by rememberUpdatedState(player)
+    val latestBrightness by rememberUpdatedState(brightness)
+    val latestVolume by rememberUpdatedState(volume)
+    val latestLocked by rememberUpdatedState(locked)
+    val latestOnBrightness by rememberUpdatedState(onBrightness)
+    val latestOnVolume by rememberUpdatedState(onVolume)
+    var gestureViewWidth by remember { mutableIntStateOf(0) }
+    var gestureViewHeight by remember { mutableIntStateOf(0) }
+    val gestureDetector = remember(gestureContext) {
+        GestureDetector(gestureContext, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (latestLocked) return true
+                val p = latestPlayer ?: return true
+                if (e.x < gestureViewWidth / 2f) {
+                    p.seekTo((p.currentPosition - 5_000L).coerceAtLeast(0L)); seekFeedback = "−5 SECONDS"
+                } else {
+                    p.seekTo((p.currentPosition + 5_000L).coerceAtMost(p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE)); seekFeedback = "+5 SECONDS"
+                }
+                return true
+            }
+            override fun onScroll(first: MotionEvent?, current: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+                if (latestLocked || first == null || gestureViewHeight <= 0) return latestLocked
+                if (first.x < gestureViewWidth / 2f) {
+                    showBrightness = true
+                    latestOnBrightness((latestBrightness + distanceY / gestureViewHeight.toFloat()).coerceIn(0.1f, 1f))
+                } else {
+                    showVolume = true
+                    latestOnVolume((latestVolume + distanceY / gestureViewHeight.toFloat()).coerceIn(0f, 1f))
+                }
+                return true
+            }
+        })
+    }
     LaunchedEffect(player) { while (true) { position = player?.currentPosition ?: 0L; delay(350) } }
     LaunchedEffect(showBrightness, brightness) { if (showBrightness) { delay(1400); showBrightness = false } }
     LaunchedEffect(showVolume, volume) { if (showVolume) { delay(1400); showVolume = false } }
@@ -1419,63 +1454,15 @@ private fun FullscreenPlayerScreen(
                 }
             }
             requestFocus()
-            val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-                override fun onDown(e: MotionEvent): Boolean = true
-                override fun onDoubleTap(e: MotionEvent): Boolean {
-                    if (locked) return true
-                    val p = player ?: return true
-                    if (e.x < width / 2f) {
-                        p.seekTo((p.currentPosition - 5_000L).coerceAtLeast(0L))
-                        seekFeedback = "−5 SECONDS"
-                    } else {
-                        p.seekTo((p.currentPosition + 5_000L).coerceAtMost(p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE))
-                        seekFeedback = "+5 SECONDS"
-                    }
-                    return true
-                }
-                override fun onScroll(first: MotionEvent?, current: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
-                    if (locked || first == null || height <= 0) return locked
-                    if (first.x < width / 2f) {
-                        showBrightness = true
-                        onBrightness((brightness + distanceY / height.toFloat()).coerceIn(0.1f, 1f))
-                    } else {
-                        showVolume = true
-                        onVolume((volume + distanceY / height.toFloat()).coerceIn(0f, 1f))
-                    }
-                    return true
-                }
-            })
             setOnTouchListener { _, event ->
-                if (locked) true else { detector.onTouchEvent(event); false }
+                if (latestLocked) true else { gestureDetector.onTouchEvent(event); false }
             }
         } }, modifier = Modifier.fillMaxSize(), update = { view ->
             view.useController = !locked
             if (locked) view.hideController()
-            val detector = GestureDetector(view.context, object : GestureDetector.SimpleOnGestureListener() {
-                override fun onDown(e: MotionEvent): Boolean = true
-                override fun onDoubleTap(e: MotionEvent): Boolean {
-                    if (locked) return true
-                    val p = player ?: return true
-                    if (e.x < view.width / 2f) {
-                        p.seekTo((p.currentPosition - 5_000L).coerceAtLeast(0L)); seekFeedback = "−5 SECONDS"
-                    } else {
-                        p.seekTo((p.currentPosition + 5_000L).coerceAtMost(p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE)); seekFeedback = "+5 SECONDS"
-                    }
-                    return true
-                }
-                override fun onScroll(first: MotionEvent?, current: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
-                    if (locked || first == null || view.height <= 0) return locked
-                    if (first.x < view.width / 2f) {
-                        showBrightness = true
-                        onBrightness((brightness + distanceY / view.height.toFloat()).coerceIn(0.1f, 1f))
-                    } else {
-                        showVolume = true
-                        onVolume((volume + distanceY / view.height.toFloat()).coerceIn(0f, 1f))
-                    }
-                    return true
-                }
-            })
-            view.setOnTouchListener { _, event -> if (locked) true else { detector.onTouchEvent(event); false } }
+            gestureViewWidth = view.width
+            gestureViewHeight = view.height
+            view.setOnTouchListener { _, event -> if (latestLocked) true else { gestureDetector.onTouchEvent(event); false } }
         })
         if (!locked) {
             if (showBrightness) {
