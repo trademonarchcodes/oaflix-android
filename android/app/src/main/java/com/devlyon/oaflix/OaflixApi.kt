@@ -311,7 +311,7 @@ class OaflixApi(context: Context) {
         signedStorageUrl(path, validAccessToken(), 21600)
 
     fun offlineVideoUrl(movie: Movie): String {
-        val path = movie.videoPath
+        val path = movie.playbackSources.maxByOrNull { it.height }?.path?.takeIf { it.isNotBlank() } ?: movie.videoPath
         return if (!path.isNullOrBlank()) signedStorageUrl(path, validAccessToken(), 604800)
         else movie.video ?: throw IOException("This title is not available to download yet.")
     }
@@ -361,7 +361,7 @@ class OaflixApi(context: Context) {
 
     fun movies(): List<Movie> {
         val token = validAccessToken()
-        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
+        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path,playback_sources,subtitle_tracks&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
         val json = execute(request(path, token).get().build())
         val type = object : TypeToken<List<Map<String, Any?>>>() {}.type
         val rows: List<Map<String, Any?>> = gson.fromJson(json, type)
@@ -400,6 +400,25 @@ class OaflixApi(context: Context) {
 
             val genres = (row["genres"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
             val cast = (row["cast_names"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
+            val playbackSources = (row["playback_sources"] as? List<*>)?.mapNotNull { item ->
+                val source = item as? Map<*, *> ?: return@mapNotNull null
+                val sourcePath = source["path"]?.toString() ?: return@mapNotNull null
+                PlaybackRendition(
+                    source["label"]?.toString() ?: "Video",
+                    (source["height"] as? Number)?.toInt() ?: 0,
+                    sourcePath,
+                    source["default"] as? Boolean ?: false
+                )
+            }.orEmpty()
+            val subtitles = (row["subtitle_tracks"] as? List<*>)?.mapNotNull { item ->
+                val track = item as? Map<*, *> ?: return@mapNotNull null
+                val trackPath = track["path"]?.toString() ?: return@mapNotNull null
+                ViewerSubtitle(
+                    track["label"]?.toString() ?: "Subtitles",
+                    track["language"]?.toString() ?: "en",
+                    trackPath
+                )
+            }.orEmpty()
             Movie(
                 id, row["title"]?.toString() ?: "Untitled", row["synopsis"]?.toString(), poster, video,
                 backdrop = row["backdrop_url"]?.toString(), genres = genres,
@@ -409,7 +428,9 @@ class OaflixApi(context: Context) {
                 featured = row["is_featured"] as? Boolean ?: false,
                 videoPath = videoPath.takeIf { it.isNotBlank() },
                 trailer = trailer,
-                trailerPath = trailerPath.takeIf { it.isNotBlank() }
+                trailerPath = trailerPath.takeIf { it.isNotBlank() },
+                playbackSources = playbackSources,
+                subtitles = subtitles
             )
         }
     }
