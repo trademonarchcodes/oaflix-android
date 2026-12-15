@@ -37,6 +37,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -189,6 +195,7 @@ class MainActivity : ComponentActivity() {
             var likedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             var viewedIds by remember { mutableStateOf<List<String>>(emptyList()) }
             var watchPositions by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+            var watchProgressLoaded by remember { mutableStateOf(false) }
             var offlineEntries by remember { mutableStateOf<List<OfflineEntry>>(emptyList()) }
             var offlineUris by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
             var featureMessage by remember { mutableStateOf("") }
@@ -359,7 +366,8 @@ class MainActivity : ComponentActivity() {
                         }
                         launch {
                             runCatching { withContext(Dispatchers.IO) { api.watchProgress() } }
-                                .onSuccess { watchPositions = it }
+                                .onSuccess { watchPositions = it; watchProgressLoaded = true }
+                                .onFailure { watchProgressLoaded = true }
                         }
                         launch {
                             runCatching { withContext(Dispatchers.IO) { api.viewedMovieIds() to api.viewedMovieDates() } }
@@ -437,10 +445,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            LaunchedEffect(player, selected?.id, playingTrailer) {
+            LaunchedEffect(player, selected?.id, playingTrailer, watchProgressLoaded) {
                 val id = selected?.id
                 // Trailer playback must never seek to or overwrite the feature's resume position.
-                if (!playingTrailer && player != null && id != null) {
+                if (!playingTrailer && player != null && id != null && watchProgressLoaded) {
                     val resumeAt = watchPositions[id] ?: 0L
                     if (resumeAt > 0L) player.seekTo(resumeAt)
                     while (player != null && id == selected?.id && !playingTrailer) {
@@ -1023,6 +1031,12 @@ private fun HomeScreen(
     onToggleLike: (Movie) -> Unit, onDiscover: () -> Unit
 ) {
     val hero = movies.firstOrNull { it.featured } ?: movies.firstOrNull()
+    val cinematicTransition = rememberInfiniteTransition(label = "hero-cinematic-zoom")
+    val heroZoom by cinematicTransition.animateFloat(
+        initialValue = 1f, targetValue = 1.055f,
+        animationSpec = infiniteRepeatable(animation = tween(18000, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
+        label = "heroZoom"
+    )
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
@@ -1032,14 +1046,17 @@ private fun HomeScreen(
             item {
                 Box(
                     Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 5.dp)
-                        .height(470.dp).clip(RoundedCornerShape(17.dp)).background(Panel)
+                        .aspectRatio(16f / 9f).clip(RoundedCornerShape(17.dp)).background(Panel)
                         .clickable { onMovie(hero) }
                 ) {
                     AsyncImage(
-                        model = hero.poster ?: hero.backdrop,
+                        model = hero.backdrop ?: hero.poster,
                         contentDescription = hero.title,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                            scaleX = heroZoom
+                            scaleY = heroZoom
+                        }
                     )
                     Box(Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
@@ -1068,7 +1085,7 @@ private fun HomeScreen(
                                 shape = RoundedCornerShape(5.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Color.Black)
                             ) {
-                                Text("▶  Play Movie", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(if ((positions[hero.id] ?: 0L) > 30_000L) "▶  Resume" else "▶  Play Movie", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
                             OutlinedButton(
                                 onClick = { onToggleLike(hero) }, modifier = Modifier.weight(1f).height(49.dp),
@@ -1464,7 +1481,7 @@ private fun FullscreenPlayerScreen(
     val showSkipIntro = introEnd > 0 && position >= introStart && position < introEnd * 1000L
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(factory = { context -> PlayerView(context).apply {
-            this.player = player; useController = !locked; controllerAutoShow = true
+            this.player = player; useController = false; controllerAutoShow = false
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING); setKeepContentOnPlayerReset(true)
             isFocusable = true; isFocusableInTouchMode = true
             setOnKeyListener { _, keyCode, event ->
@@ -1480,8 +1497,8 @@ private fun FullscreenPlayerScreen(
                 if (latestLocked) true else gestureDetector.onTouchEvent(event)
             }
         } }, modifier = Modifier.fillMaxSize(), update = { view ->
-            view.useController = !locked
-            if (locked) view.hideController()
+            view.useController = false
+            view.hideController()
             view.post { gestureViewWidth = view.width; gestureViewHeight = view.height }
             view.setOnTouchListener { _, event -> if (latestLocked) true else gestureDetector.onTouchEvent(event) }
         })
