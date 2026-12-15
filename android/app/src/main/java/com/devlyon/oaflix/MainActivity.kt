@@ -236,7 +236,6 @@ class MainActivity : ComponentActivity() {
                 if (screenBackStack.isNotEmpty()) selectedTab = screenBackStack.removeAt(screenBackStack.lastIndex)
                 else if (selectedTab != "Home") selectedTab = "Home"
             }
-            BackHandler(enabled = isPlayerOpen || selected != null || selectedTab != "Home") { if (isPlayerOpen) { if (!isPlayerLocked) { isPlayerOpen = false; isPlayerLocked = false } } else goBack() }
             var updateMessage by remember { mutableStateOf("Check for the latest official OAFLIX release.") }
             var updateState by remember { mutableStateOf(UpdateState.IDLE) }
             val viewerNotifications = remember {
@@ -445,6 +444,26 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            fun closePlayerAndSave() {
+                val active = player
+                val movieId = selected?.id
+                if (active != null && movieId != null && !playingTrailer) {
+                    val position = active.currentPosition.coerceAtLeast(0L)
+                    val duration = active.duration.coerceAtLeast(0L)
+                    watchPositions = if (duration > 0L && position >= duration - 30_000L) watchPositions - movieId
+                        else if (position > 0L) watchPositions + (movieId to position) else watchPositions
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        runCatching { api.saveWatchProgress(movieId, position, duration) }
+                    }
+                    active.pause()
+                }
+                isPlayerOpen = false
+                isPlayerLocked = false
+            }
+            BackHandler(enabled = isPlayerOpen || selected != null || selectedTab != "Home") {
+                if (isPlayerOpen) { if (!isPlayerLocked) closePlayerAndSave() } else goBack()
+            }
+
             LaunchedEffect(player, selected?.id, playingTrailer, watchProgressLoaded) {
                 val id = selected?.id
                 // Trailer playback must never seek to or overwrite the feature's resume position.
@@ -593,20 +612,7 @@ class MainActivity : ComponentActivity() {
                                 audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, targetVolume, 0)
                                 playerVolume = targetVolume.toFloat() / maxVolume.toFloat()
                             },
-                            onBack = {
-                                player?.let { active ->
-                                    val position = active.currentPosition.coerceAtLeast(0L)
-                                    val duration = active.duration.coerceAtLeast(0L)
-                                    watchPositions = if (duration > 0L && position >= duration - 30_000L) watchPositions - currentMovie.id
-                                        else if (position > 0L) watchPositions + (currentMovie.id to position) else watchPositions
-                                    lifecycleScope.launch(Dispatchers.IO) {
-                                        runCatching { api.saveWatchProgress(currentMovie.id, position, duration) }
-                                    }
-                                }
-                                player?.pause()
-                                isPlayerOpen = false
-                                isPlayerLocked = false
-                            },
+                            onBack = { closePlayerAndSave() },
                             onNext = { nextPlayableContent?.let { selected = it; playingTrailer = false } },
                             onSkipIntro = { end -> player?.seekTo(end * 1000L) }
                         )
