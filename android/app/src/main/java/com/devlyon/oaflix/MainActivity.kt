@@ -127,7 +127,7 @@ data class Movie(
     val cast: List<String> = emptyList(), val featured: Boolean = false, val videoPath: String? = null, val trailer: String? = null, val trailerPath: String? = null,
     val playbackSources: List<PlaybackRendition> = emptyList(), val subtitles: List<ViewerSubtitle> = emptyList(), val audioTracks: List<ViewerAudioTrack> = emptyList(),
     val introStartSeconds: Int? = null, val introEndSeconds: Int? = null,
-    val introVideoPath: String? = null,
+    val brandIntroVideoPath: String? = null, val introVideoPath: String? = null,
     val contentType: String = "movie", val parentContentId: String? = null,
     val seasonNumber: Int? = null, val episodeNumber: Int? = null,
     val partNumber: Int? = null, val episodeTitle: String? = null, val isAvailable: Boolean = true
@@ -203,6 +203,7 @@ class MainActivity : ComponentActivity() {
             val offlineManager = remember { OfflineDownloadManager(this@MainActivity) }
             var selected by remember { mutableStateOf<Movie?>(null) }
             var playingTrailer by remember { mutableStateOf(false) }
+            var playingBrandIntro by remember { mutableStateOf(false) }
             var playingIntro by remember { mutableStateOf(false) }
             var resolvedPlaybackUrl by remember { mutableStateOf<String?>(null) }
             var resolvedSubtitleUrl by remember { mutableStateOf<String?>(null) }
@@ -286,7 +287,8 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(selected?.id) {
                 playingTrailer = false
-                playingIntro = selected?.introVideoPath?.isNotBlank() == true
+                playingBrandIntro = selected?.brandIntroVideoPath?.isNotBlank() == true
+                playingIntro = selected?.brandIntroVideoPath.isNullOrBlank() && selected?.introVideoPath?.isNotBlank() == true
                 subtitleSelection = "auto"
                 audioSelection = null
                 playbackSpeed = 1f
@@ -297,7 +299,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(selected?.id, playingTrailer, playingIntro, playerQuality, subtitleSelection, audioSelection) {
+            LaunchedEffect(selected?.id, playingTrailer, playingBrandIntro, playingIntro, playerQuality, subtitleSelection, audioSelection) {
                 resolvedPlaybackUrl = null
                 resolvedSubtitleUrl = null
                 val movie = selected ?: return@LaunchedEffect
@@ -312,13 +314,13 @@ class MainActivity : ComponentActivity() {
                         if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true) 1080 else 720
                     }
                 }
-                val rendition = if (playingTrailer || playingIntro) null else movie.playbackSources
+                val rendition = if (playingTrailer || playingBrandIntro || playingIntro) null else movie.playbackSources
                     .filter { it.path.isNotBlank() && it.height > 0 && it.height <= maxHeight }
                     .maxByOrNull { it.height }
                     ?: movie.playbackSources.filter { it.path.isNotBlank() }.minByOrNull { it.height }
-                val selectedAudioTrack = if (playingTrailer || playingIntro) null else movie.audioTracks.firstOrNull { it.path == audioSelection }
-                val path = when { playingTrailer -> movie.trailerPath; playingIntro -> movie.introVideoPath; else -> selectedAudioTrack?.path ?: rendition?.path ?: movie.videoPath }
-                val subtitleTrack = if (playingTrailer || playingIntro || subtitleSelection == "off") null else if (subtitleSelection == "auto") movie.subtitles.firstOrNull { it.language.substringBefore("-").equals(java.util.Locale.getDefault().language, true) } else movie.subtitles.firstOrNull { it.path == subtitleSelection }
+                val selectedAudioTrack = if (playingTrailer || playingBrandIntro || playingIntro) null else movie.audioTracks.firstOrNull { it.path == audioSelection }
+                val path = when { playingTrailer -> movie.trailerPath; playingBrandIntro -> movie.brandIntroVideoPath; playingIntro -> movie.introVideoPath; else -> selectedAudioTrack?.path ?: rendition?.path ?: movie.videoPath }
+                val subtitleTrack = if (playingTrailer || playingBrandIntro || playingIntro || subtitleSelection == "off") null else if (subtitleSelection == "auto") movie.subtitles.firstOrNull { it.language.substringBefore("-").equals(java.util.Locale.getDefault().language, true) } else movie.subtitles.firstOrNull { it.path == subtitleSelection }
                 if (!path.isNullOrBlank()) {
                     try {
                         val urls = withContext(Dispatchers.IO) {
@@ -334,7 +336,8 @@ class MainActivity : ComponentActivity() {
                         }
                     } catch (e: Exception) {
                         featureMessage = e.message ?: "Could not prepare this video. Please try again."
-                        if (playingIntro) playingIntro = false
+                        if (playingBrandIntro) { playingBrandIntro = false; playingIntro = movie.introVideoPath?.isNotBlank() == true }
+                        else if (playingIntro) playingIntro = false
                     }
                 }
             }
@@ -471,13 +474,13 @@ class MainActivity : ComponentActivity() {
                 if (isPlayerOpen) { if (!isPlayerLocked) closePlayerAndSave() } else goBack()
             }
 
-            LaunchedEffect(player, selected?.id, playingTrailer, playingIntro, watchProgressLoaded) {
+            LaunchedEffect(player, selected?.id, playingTrailer, playingBrandIntro, playingIntro, watchProgressLoaded) {
                 val id = selected?.id
                 // Intro and trailer timestamps must never overwrite the feature's resume position.
-                if (!playingTrailer && !playingIntro && player != null && id != null && watchProgressLoaded) {
+                if (!playingTrailer && !playingBrandIntro && !playingIntro && player != null && id != null && watchProgressLoaded) {
                     val resumeAt = watchPositions[id] ?: 0L
                     if (resumeAt > 0L) player.seekTo(resumeAt)
-                    while (player != null && id == selected?.id && !playingTrailer && !playingIntro) {
+                    while (player != null && id == selected?.id && !playingTrailer && !playingBrandIntro && !playingIntro) {
                         delay(15_000)
                         if (player.isPlaying) {
                             val position = player.currentPosition
@@ -491,9 +494,9 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(player, playbackSpeed) { player?.setPlaybackSpeed(playbackSpeed) }
             LaunchedEffect(player, isPlayerOpen) { if (isPlayerOpen) player?.play() else player?.pause() }
-            DisposableEffect(player, selected?.id, playingTrailer, playingIntro) {
+            DisposableEffect(player, selected?.id, playingTrailer, playingBrandIntro, playingIntro) {
                 val activeId = selected?.id
-                val isFeaturePlayback = !playingTrailer && !playingIntro
+                val isFeaturePlayback = !playingTrailer && !playingBrandIntro && !playingIntro
                 onDispose {
                     // Persist only feature-film progress, never trailer timestamps.
                     val position = if (isFeaturePlayback) player?.currentPosition ?: 0L else 0L
@@ -507,9 +510,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            DisposableEffect(player, selected?.id, isPlayerOpen, autoPlayNext, nextPlayableContent, playingIntro) {
+            DisposableEffect(player, selected?.id, isPlayerOpen, autoPlayNext, nextPlayableContent, playingBrandIntro, playingIntro) {
                 val listener = object : androidx.media3.common.Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == androidx.media3.common.Player.STATE_ENDED && playingBrandIntro) {
+                            playingBrandIntro = false
+                            playingIntro = selected?.introVideoPath?.isNotBlank() == true
+                            return
+                        }
                         if (playbackState == androidx.media3.common.Player.STATE_ENDED && playingIntro) {
                             playingIntro = false
                             return
@@ -520,7 +528,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        if (playingIntro) playingIntro = false
+                        if (playingBrandIntro) { playingBrandIntro = false; playingIntro = selected?.introVideoPath?.isNotBlank() == true }
+                        else if (playingIntro) playingIntro = false
                     }
                 }
                 player?.addListener(listener)
@@ -667,7 +676,7 @@ class MainActivity : ComponentActivity() {
                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not update My List." }
                                 }
                             },
-                            onPlayTrailer = { playingTrailer = true; playingIntro = false; isPlayerOpen = true },
+                            onPlayTrailer = { playingTrailer = true; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true },
                             onDownload = {
                                 val target = selected!!
                                 lifecycleScope.launch {
@@ -678,7 +687,7 @@ class MainActivity : ComponentActivity() {
                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not start download." }
                                 }
                             },
-                            onBack = { selected = null; playingTrailer = false; playingIntro = false; isPlayerOpen = false }
+                            onBack = { selected = null; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = false }
                         )
                     } else {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
