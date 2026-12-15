@@ -965,6 +965,7 @@ private fun AuthScreen(
     creatingAccount: Boolean, onToggleMode: () -> Unit, busy: Boolean, error: String, notice: String,
     onSubmit: () -> Unit, onForgotPassword: () -> Unit
 ) {
+    var passwordVisible by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B090A), Ink)))) {
         Column(Modifier.fillMaxWidth().widthIn(max = 440.dp).align(Alignment.Center).padding(horizontal = 28.dp), verticalArrangement = Arrangement.Center) {
             androidx.compose.foundation.Image(painterResource(R.drawable.oaflix_logo), "OAFLIX", Modifier.height(86.dp).width(220.dp))
@@ -975,7 +976,20 @@ private fun AuthScreen(
             Spacer(Modifier.height(24.dp))
             OutlinedTextField(email, onEmail, label = { Text("Email address") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(password, onPassword, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(14.dp))
+            OutlinedTextField(
+                value = password,
+                onValueChange = onPassword,
+                label = { Text("Password") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                        Text(if (passwordVisible) "🙈" else "👀", fontSize = 18.sp)
+                    }
+                },
+                shape = RoundedCornerShape(14.dp)
+            )
             if (error.isNotBlank()) Text(error, color = Color(0xFFFF8296), modifier = Modifier.padding(top = 12.dp))
             if (notice.isNotBlank()) Text(notice, color = Color(0xFF8BE0B2), modifier = Modifier.padding(top = 12.dp))
             Spacer(Modifier.height(18.dp))
