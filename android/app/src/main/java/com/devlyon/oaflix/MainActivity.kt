@@ -1460,8 +1460,7 @@ private fun FullscreenPlayerScreen(
         } }, modifier = Modifier.fillMaxSize(), update = { view ->
             view.useController = !locked
             if (locked) view.hideController()
-            gestureViewWidth = view.width
-            gestureViewHeight = view.height
+            view.post { gestureViewWidth = view.width; gestureViewHeight = view.height }
             view.setOnTouchListener { _, event -> if (latestLocked) true else { gestureDetector.onTouchEvent(event); false } }
         })
         if (!locked) {
