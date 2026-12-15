@@ -5,6 +5,8 @@ import android.content.pm.ActivityInfo
 import android.app.PictureInPictureParams
 import android.util.Rational
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.GestureDetector
 import android.view.WindowManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -37,9 +39,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -1420,39 +1419,65 @@ private fun FullscreenPlayerScreen(
                 }
             }
             requestFocus()
+            val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent): Boolean = true
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (locked) return true
+                    val p = player ?: return true
+                    if (e.x < width / 2f) {
+                        p.seekTo((p.currentPosition - 5_000L).coerceAtLeast(0L))
+                        seekFeedback = "−5 SECONDS"
+                    } else {
+                        p.seekTo((p.currentPosition + 5_000L).coerceAtMost(p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE))
+                        seekFeedback = "+5 SECONDS"
+                    }
+                    return true
+                }
+                override fun onScroll(first: MotionEvent?, current: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+                    if (locked || first == null || height <= 0) return locked
+                    if (first.x < width / 2f) {
+                        showBrightness = true
+                        onBrightness((brightness + distanceY / height.toFloat()).coerceIn(0.1f, 1f))
+                    } else {
+                        showVolume = true
+                        onVolume((volume + distanceY / height.toFloat()).coerceIn(0f, 1f))
+                    }
+                    return true
+                }
+            })
+            setOnTouchListener { _, event ->
+                if (locked) true else { detector.onTouchEvent(event); false }
+            }
         } }, modifier = Modifier.fillMaxSize(), update = { view ->
             view.useController = !locked
             if (locked) view.hideController()
+            val detector = GestureDetector(view.context, object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent): Boolean = true
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (locked) return true
+                    val p = player ?: return true
+                    if (e.x < view.width / 2f) {
+                        p.seekTo((p.currentPosition - 5_000L).coerceAtLeast(0L)); seekFeedback = "−5 SECONDS"
+                    } else {
+                        p.seekTo((p.currentPosition + 5_000L).coerceAtMost(p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE)); seekFeedback = "+5 SECONDS"
+                    }
+                    return true
+                }
+                override fun onScroll(first: MotionEvent?, current: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+                    if (locked || first == null || view.height <= 0) return locked
+                    if (first.x < view.width / 2f) {
+                        showBrightness = true
+                        onBrightness((brightness + distanceY / view.height.toFloat()).coerceIn(0.1f, 1f))
+                    } else {
+                        showVolume = true
+                        onVolume((volume + distanceY / view.height.toFloat()).coerceIn(0f, 1f))
+                    }
+                    return true
+                }
+            })
+            view.setOnTouchListener { _, event -> if (locked) true else { detector.onTouchEvent(event); false } }
         })
         if (!locked) {
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight()
-                    .pointerInput(player) {
-                        detectTapGestures(onDoubleTap = {
-                            player?.seekTo(((player.currentPosition) - 5_000L).coerceAtLeast(0L)); seekFeedback = "−5 SECONDS"
-                        }, onTap = { controlsVisible = !controlsVisible })
-                    }
-                    .pointerInput(brightness) {
-                        detectVerticalDragGestures(onVerticalDrag = { change, drag ->
-                            change.consume(); showBrightness = true
-                            onBrightness((brightness - drag / size.height.toFloat()).coerceIn(0.1f, 1f))
-                        })
-                    })
-                Box(Modifier.weight(1f).fillMaxHeight()
-                    .pointerInput(player) {
-                        detectTapGestures(onDoubleTap = {
-                            val p = player ?: return@detectTapGestures
-                            p.seekTo((p.currentPosition + 5_000L).coerceAtMost(p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE))
-                            seekFeedback = "+5 SECONDS"
-                        }, onTap = { controlsVisible = !controlsVisible })
-                    }
-                    .pointerInput(volume) {
-                        detectVerticalDragGestures(onVerticalDrag = { change, drag ->
-                            change.consume(); showVolume = true
-                            onVolume((volume - drag / size.height.toFloat()).coerceIn(0f, 1f))
-                        })
-                    })
-            }
             if (showBrightness) {
                 Column(Modifier.align(Alignment.CenterStart).padding(start = 18.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xCC111111)).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("☀", color = Color.White, fontSize = 20.sp)
