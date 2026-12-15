@@ -1885,7 +1885,7 @@ private fun ProfileAction(title: String, description: String, mark: String, onCl
             "Account & Security" -> Icons.Filled.Person
             "Watch History" -> Icons.Filled.History
             "Help & Support", "Send Feedback" -> Icons.Filled.Help
-            "Become a Creator", "Account & Security" -> Icons.Filled.Person
+            "Become a Creator" -> Icons.Filled.Person
             "App Updates" -> Icons.Filled.SystemUpdate
             else -> Icons.Filled.Logout
         }, contentDescription = title, tint = White, modifier = Modifier.size(24.dp).width(39.dp))
