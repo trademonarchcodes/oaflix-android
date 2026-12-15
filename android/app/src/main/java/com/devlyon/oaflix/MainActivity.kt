@@ -37,6 +37,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -226,7 +229,7 @@ class MainActivity : ComponentActivity() {
                 if (screenBackStack.isNotEmpty()) selectedTab = screenBackStack.removeAt(screenBackStack.lastIndex)
                 else if (selectedTab != "Home") selectedTab = "Home"
             }
-            BackHandler(enabled = isPlayerOpen || selected != null || selectedTab != "Home") { if (isPlayerOpen) { isPlayerOpen = false; isPlayerLocked = false } else goBack() }
+            BackHandler(enabled = isPlayerOpen || selected != null || selectedTab != "Home") { if (isPlayerOpen) { if (!isPlayerLocked) { isPlayerOpen = false; isPlayerLocked = false } } else goBack() }
             var updateMessage by remember { mutableStateOf("Check for the latest official OAFLIX release.") }
             var updateState by remember { mutableStateOf(UpdateState.IDLE) }
             val viewerNotifications = remember {
@@ -430,7 +433,7 @@ class MainActivity : ComponentActivity() {
                         }.build()
                         setMediaItem(item)
                         prepare()
-                        playWhenReady = true
+                        playWhenReady = isPlayerOpen
                     }
                 }
             }
@@ -453,6 +456,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             LaunchedEffect(player, playbackSpeed) { player?.setPlaybackSpeed(playbackSpeed) }
+            LaunchedEffect(player, isPlayerOpen) { if (isPlayerOpen) player?.play() else player?.pause() }
             DisposableEffect(player, selected?.id, playingTrailer) {
                 val activeId = selected?.id
                 val isFeaturePlayback = !playingTrailer
@@ -1391,19 +1395,26 @@ private fun FullscreenPlayerScreen(
     var audioOpen by remember { mutableStateOf(false) }
     var speedOpen by remember { mutableStateOf(false) }
     var position by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(player) { while (true) { position = player?.currentPosition ?: 0L; delay(500) } }
+    var showBrightness by remember { mutableStateOf(false) }
+    var showVolume by remember { mutableStateOf(false) }
+    var seekFeedback by remember { mutableStateOf("") }
+    var controlsVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(player) { while (true) { position = player?.currentPosition ?: 0L; delay(350) } }
+    LaunchedEffect(showBrightness) { if (showBrightness) { delay(1400); showBrightness = false } }
+    LaunchedEffect(showVolume) { if (showVolume) { delay(1400); showVolume = false } }
+    LaunchedEffect(seekFeedback) { if (seekFeedback.isNotBlank()) { delay(850); seekFeedback = "" } }
     val introStart = (movie.introStartSeconds ?: -1).coerceAtLeast(0) * 1000L
     val introEnd = (movie.introEndSeconds ?: -1).coerceAtLeast(0)
     val showSkipIntro = introEnd > 0 && position >= introStart && position < introEnd * 1000L
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(factory = { context -> PlayerView(context).apply {
-            this.player = player; useController = true; controllerAutoShow = true
+            this.player = player; useController = !locked; controllerAutoShow = true
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING); setKeepContentOnPlayerReset(true)
             isFocusable = true; isFocusableInTouchMode = true
             setOnKeyListener { _, keyCode, event ->
-                if (event.action != KeyEvent.ACTION_DOWN) false else when (keyCode) {
+                if (locked) true else if (event.action != KeyEvent.ACTION_DOWN) false else when (keyCode) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { player?.let { if (it.isPlaying) it.pause() else it.play() }; true }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { player?.seekTo((player?.currentPosition ?: 0L) - 10_000L); true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { player?.seekTo(((player?.currentPosition ?: 0L) - 10_000L).coerceAtLeast(0L)); true }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> { player?.seekTo((player?.currentPosition ?: 0L) + 10_000L); true }
                     else -> false
                 }
@@ -1411,9 +1422,71 @@ private fun FullscreenPlayerScreen(
             requestFocus()
         } }, modifier = Modifier.fillMaxSize())
         if (!locked) {
-            Row(Modifier.fillMaxWidth().align(Alignment.TopStart).background(Brush.verticalGradient(listOf(Color(0xB8000000), Color.Transparent))).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxHeight().pointerInput(player) {
+                    detectTapGestures(onDoubleTap = {
+                        player?.seekTo(((player.currentPosition) - 5_000L).coerceAtLeast(0L)); seekFeedback = "−5 SECONDS"
+                    }, onTap = { controlsVisible = !controlsVisible })
+                })
+                Box(Modifier.weight(1f).fillMaxHeight().pointerInput(player) {
+                    detectTapGestures(onDoubleTap = {
+                        val p = player ?: return@detectTapGestures
+                        p.seekTo((p.currentPosition + 5_000L).coerceAtMost(p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE))
+                        seekFeedback = "+5 SECONDS"
+                    }, onTap = { controlsVisible = !controlsVisible })
+                })
+            }
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxHeight().pointerInput(brightness) {
+                    detectVerticalDragGestures(onVerticalDrag = { change, drag ->
+                        change.consume(); showBrightness = true
+                        onBrightness((brightness - drag / size.height.toFloat()).coerceIn(0.1f, 1f))
+                    })
+                })
+                Box(Modifier.weight(1f).fillMaxHeight().pointerInput(volume) {
+                    detectVerticalDragGestures(onVerticalDrag = { change, drag ->
+                        change.consume(); showVolume = true
+                        onVolume((volume - drag / size.height.toFloat()).coerceIn(0f, 1f))
+                    })
+                })
+            }
+            if (showBrightness) {
+                Column(Modifier.align(Alignment.CenterStart).padding(start = 18.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xCC111111)).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("☀", color = Color.White, fontSize = 20.sp)
+                    Box(Modifier.width(5.dp).height(150.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF555555)), contentAlignment = Alignment.BottomCenter) {
+                        Box(Modifier.fillMaxWidth().fillMaxHeight(((brightness - 0.1f) / 0.9f).coerceIn(0f,1f)).background(Accent))
+                    }
+                    Text("\${(brightness * 100).toInt()}%", color = Color.White, fontSize = 10.sp)
+                }
+            }
+            if (showVolume) {
+                Column(Modifier.align(Alignment.CenterEnd).padding(end = 18.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xCC111111)).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("VOL", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Box(Modifier.width(5.dp).height(150.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF555555)), contentAlignment = Alignment.BottomCenter) {
+                        Box(Modifier.fillMaxWidth().fillMaxHeight(volume.coerceIn(0f,1f)).background(Accent))
+                    }
+                    Text("\${(volume * 100).toInt()}%", color = Color.White, fontSize = 10.sp)
+                }
+            }
+            if (seekFeedback.isNotBlank()) Text(seekFeedback, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black,
+                modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(14.dp)).background(Color(0xAA000000)).padding(horizontal = 20.dp, vertical = 12.dp))
+        } else {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitPointerEventScope { while (true) { val event = awaitPointerEvent(); event.changes.forEach { it.consume() } } }
+            })
+        }
+        if (!locked && controlsVisible) {
+            Row(Modifier.fillMaxWidth().align(Alignment.TopStart).background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("‹", color = Color.White, fontSize = 32.sp, modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 10.dp))
-                Text("OAFLIX", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text(movie.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    val subtitle = when (movie.contentType) {
+                        "episode" -> "S\${movie.seasonNumber ?: 1} • EP \${movie.episodeNumber ?: 1}"
+                        "movie_part" -> "PART \${movie.partNumber ?: 1}"
+                        else -> movie.contentType.replaceFirstChar { it.uppercase() }
+                    }
+                    Text(subtitle, color = Color(0xFFCCCCCC), fontSize = 9.sp)
+                }
                 Text("🔒 LOCK", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onLock).padding(10.dp))
             }
             if (showSkipIntro) Button(onClick = { onSkipIntro(introEnd) }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 78.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("SKIP INTRO  ›", fontWeight = FontWeight.Black) }
@@ -1422,22 +1495,15 @@ private fun FullscreenPlayerScreen(
                     Box { Text("QUALITY", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { qualityOpen = true }.padding(6.dp)); DropdownMenu(expanded = qualityOpen, onDismissRequest = { qualityOpen = false }) { listOf("Auto", "Data Saver", "Standard", "High").forEach { item -> DropdownMenuItem(text = { Text(item) }, onClick = { onQuality(item); qualityOpen = false }) } } }
                     Box { Text("SUBS", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { subtitlesOpen = true }.padding(6.dp)); DropdownMenu(expanded = subtitlesOpen, onDismissRequest = { subtitlesOpen = false }) { DropdownMenuItem(text = { Text("Auto") }, onClick = { onSubtitle("auto"); subtitlesOpen = false }); DropdownMenuItem(text = { Text("Off") }, onClick = { onSubtitle("off"); subtitlesOpen = false }); subtitles.forEach { track -> DropdownMenuItem(text = { Text(track.label) }, onClick = { onSubtitle(track.path); subtitlesOpen = false }) } } }
                     Box { Text("AUDIO", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { audioOpen = true }.padding(6.dp)); DropdownMenu(expanded = audioOpen, onDismissRequest = { audioOpen = false }) { DropdownMenuItem(text = { Text("Original") }, onClick = { onAudio(null); audioOpen = false }); audioTracks.forEach { track -> DropdownMenuItem(text = { Text(track.label) }, onClick = { onAudio(track.path); audioOpen = false }) } } }
-                    Box { Text("${playbackSpeed}x", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { speedOpen = true }.padding(6.dp)); DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) { listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed -> DropdownMenuItem(text = { Text("${speed}x") }, onClick = { onSpeed(speed); speedOpen = false }) } } }
+                    Box { Text("\${playbackSpeed}x", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { speedOpen = true }.padding(6.dp)); DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) { listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed -> DropdownMenuItem(text = { Text("\${speed}x") }, onClick = { onSpeed(speed); speedOpen = false }) } } }
                     Spacer(Modifier.weight(1f))
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = autoPlayNext, onCheckedChange = onAutoPlayNext, colors = CheckboxDefaults.colors(checkedColor = Accent)); Text("AUTO NEXT", color = Color.White, fontSize = 9.sp) }
-                    if (hasNext) Text(if (nextLabel.isBlank()) "NEXT ›" else "$nextLabel  ›", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.clickable(onClick = onNext).padding(6.dp))
-                }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("☀", color = Color.White, fontSize = 15.sp)
-                    Slider(value = brightness, onValueChange = onBrightness, valueRange = 0.1f..1f, modifier = Modifier.weight(1f), colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
-                    Text("☼", color = Color.White, fontSize = 13.sp)
-                    Text("VOL", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    Slider(value = volume, onValueChange = onVolume, valueRange = 0f..1f, modifier = Modifier.weight(1f), colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
+                    if (hasNext) Text(if (nextLabel.isBlank()) "NEXT ›" else "\$nextLabel  ›", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.clickable(onClick = onNext).padding(6.dp))
                 }
             }
-        } else {
-            Text("UNLOCK", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.TopStart).padding(14.dp).background(Color(0x99000000), RoundedCornerShape(8.dp)).clickable(onClick = onLock).padding(10.dp))
         }
+        if (locked) Text("UNLOCK", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black,
+            modifier = Modifier.align(Alignment.TopStart).padding(14.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xCC000000)).clickable(onClick = onLock).padding(10.dp))
     }
 }
 
