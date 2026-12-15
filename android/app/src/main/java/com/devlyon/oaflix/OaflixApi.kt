@@ -361,15 +361,23 @@ class OaflixApi(context: Context) {
 
     fun movies(): List<Movie> {
         val token = validAccessToken()
-        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path,playback_sources,subtitle_tracks,audio_tracks,intro_start_seconds,intro_end_seconds,content_type,parent_content_id,season_number,episode_number,part_number,episode_title&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
+        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path,playback_sources,subtitle_tracks,audio_tracks,intro_start_seconds,intro_end_seconds,intro_id,content_type,parent_content_id,season_number,episode_number,part_number,episode_title&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
         val json = execute(request(path, token).get().build())
         val type = object : TypeToken<List<Map<String, Any?>>>() {}.type
         val rows: List<Map<String, Any?>> = gson.fromJson(json, type)
+        val introType = object : TypeToken<List<Map<String, Any?>>>() {}.type
+        val introJson = execute(request("/rest/v1/video_intros?select=id,intro_kind,storage_path,is_default&is_active=eq.true", token).get().build())
+        val introRows: List<Map<String, Any?>> = gson.fromJson(introJson, introType)
+        val introsById = introRows.mapNotNull { item -> item["id"]?.toString()?.let { it to item } }.toMap()
+        val defaultIntro = introRows.firstOrNull { it["is_default"] == true && it["intro_kind"] == "brand" }
+            ?: introRows.firstOrNull { it["is_default"] == true }
         val storagePaths = rows.flatMap { row ->
             val rawVideo = row["video_url"]?.toString().orEmpty()
+            val chosenIntro = row["intro_id"]?.toString()?.let { introsById[it] } ?: defaultIntro
             listOf(
                 row["poster_path"]?.toString().orEmpty(),
                 row["trailer_path"]?.toString().orEmpty(),
+                chosenIntro?.get("storage_path")?.toString().orEmpty(),
                 rawVideo.takeIf {
                     row["video_path"]?.toString().isNullOrBlank() &&
                         it.isNotBlank() && !it.startsWith("http://") && !it.startsWith("https://")
@@ -391,6 +399,8 @@ class OaflixApi(context: Context) {
             } ?: false
             val trailerPath = row["trailer_path"]?.toString().orEmpty()
             val trailer = if (trailerPath.isNotBlank()) signedUrls[trailerPath] else null
+            val chosenIntro = row["intro_id"]?.toString()?.let { introsById[it] } ?: defaultIntro
+            val introVideoPath = chosenIntro?.get("storage_path")?.toString().orEmpty()
             val video = if (isEmbargoed) null else when {
                 videoPath.isNotBlank() -> null
                 rawVideo.startsWith("https://") || rawVideo.startsWith("http://") -> rawVideo
@@ -443,6 +453,7 @@ class OaflixApi(context: Context) {
                 audioTracks = audioTracks,
                 introStartSeconds = (row["intro_start_seconds"] as? Number)?.toInt(),
                 introEndSeconds = (row["intro_end_seconds"] as? Number)?.toInt(),
+                introVideoPath = introVideoPath.takeIf { it.isNotBlank() },
                 contentType = row["content_type"]?.toString() ?: "movie",
                 parentContentId = row["parent_content_id"]?.toString(),
                 seasonNumber = (row["season_number"] as? Number)?.toInt(),
