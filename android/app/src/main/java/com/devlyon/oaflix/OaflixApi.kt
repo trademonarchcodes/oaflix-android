@@ -436,7 +436,8 @@ class OaflixApi(context: Context) {
                 seasonNumber = (row["season_number"] as? Number)?.toInt(),
                 episodeNumber = (row["episode_number"] as? Number)?.toInt(),
                 partNumber = (row["part_number"] as? Number)?.toInt(),
-                episodeTitle = row["episode_title"]?.toString()
+                episodeTitle = row["episode_title"]?.toString(),
+                isAvailable = !isEmbargoed
             )
         }
     }
