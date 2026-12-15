@@ -334,6 +334,7 @@ class MainActivity : ComponentActivity() {
                         }
                     } catch (e: Exception) {
                         featureMessage = e.message ?: "Could not prepare this video. Please try again."
+                        if (playingIntro) playingIntro = false
                     }
                 }
             }
