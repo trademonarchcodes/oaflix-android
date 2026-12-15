@@ -2112,7 +2112,7 @@ private fun CreatorApplicationScreen(
     var creatorType by remember { mutableStateOf("both") }
     var portfolioUrl by remember { mutableStateOf("") }
     val hasContact = whatsapp.isNotBlank() || phone.isNotBlank() || email.isNotBlank()
-    Column(Modifier.fillMaxSize().background(Ink).padding(18.dp)) {
+    Column(Modifier.fillMaxSize().background(Ink).padding(18.dp).verticalScroll(rememberScrollState())) {
         TextButton(onClick = onBack) { Text("‹  BACK TO PROFILE", color = Accent) }
         Text("Your story belongs here.", color = White, fontSize = 27.sp, fontWeight = FontWeight.Black)
         Text("Interested in publishing films or series on OAFLIX? Send us your details and our team will review your request.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp, bottom = 15.dp))
