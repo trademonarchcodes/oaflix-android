@@ -16,7 +16,7 @@ android {
         versionName = System.getenv("OAFLIX_VERSION_NAME") ?: "1.3.18"
         buildConfigField("String", "SUPABASE_URL", "\"https://ucmjkynbsuwvaqtfzrcq.supabase.co\"")
         buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_M-YFR6WlHVbmPQiq6GY3Yg_-6ec8GOP\"")
-        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"https://api.github.com/repos/trademonarchcodes/oaflix-android/releases/latest\"")
+        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"https://raw.githubusercontent.com/trademonarchcodes/oaflix-android/main/update.json\"")
     }
 
     signingConfigs {
