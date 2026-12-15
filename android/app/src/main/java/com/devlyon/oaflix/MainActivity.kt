@@ -45,6 +45,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -2071,7 +2073,7 @@ private fun ViewerFeedbackScreen(
     var category by remember { mutableStateOf("general") }
     var subject by remember { mutableStateOf("") }
     var details by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(Ink).padding(18.dp)) {
+    Column(Modifier.fillMaxSize().background(Ink).padding(18.dp).verticalScroll(rememberScrollState())) {
         TextButton(onClick = onBack) { Text("‹  BACK TO PROFILE", color = Accent) }
         Text("We value your voice.", color = White, fontSize = 27.sp, fontWeight = FontWeight.Black)
         Text("Tell us what you love, what needs work, or what you'd like to see next.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp, bottom = 18.dp))
