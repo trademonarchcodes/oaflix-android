@@ -1400,8 +1400,8 @@ private fun FullscreenPlayerScreen(
     var seekFeedback by remember { mutableStateOf("") }
     var controlsVisible by remember { mutableStateOf(true) }
     LaunchedEffect(player) { while (true) { position = player?.currentPosition ?: 0L; delay(350) } }
-    LaunchedEffect(showBrightness) { if (showBrightness) { delay(1400); showBrightness = false } }
-    LaunchedEffect(showVolume) { if (showVolume) { delay(1400); showVolume = false } }
+    LaunchedEffect(showBrightness, brightness) { if (showBrightness) { delay(1400); showBrightness = false } }
+    LaunchedEffect(showVolume, volume) { if (showVolume) { delay(1400); showVolume = false } }
     LaunchedEffect(seekFeedback) { if (seekFeedback.isNotBlank()) { delay(850); seekFeedback = "" } }
     val introStart = (movie.introStartSeconds ?: -1).coerceAtLeast(0) * 1000L
     val introEnd = (movie.introEndSeconds ?: -1).coerceAtLeast(0)
