@@ -1202,10 +1202,17 @@ private fun HomeSectionHeading(title: String) {
 private fun ContinueWatchingRail(movies: List<Movie>, positions: Map<String, Long>, onMovie: (Movie) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
         items(movies) { movie ->
+            val posterMotion = rememberInfiniteTransition(label = "continue-poster-motion")
+            val posterZoom by posterMotion.animateFloat(
+                initialValue = 1f, targetValue = 1.07f,
+                animationSpec = infiniteRepeatable(animation = tween(7200, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
+                label = "continue-poster-zoom"
+            )
             Column(Modifier.width(154.dp).clickable { onMovie(movie) }) {
                 Box(Modifier.fillMaxWidth().height(174.dp).clip(RoundedCornerShape(7.dp)).background(Panel)) {
                     AsyncImage(model = movie.backdrop ?: movie.poster, contentDescription = movie.title,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = posterZoom; scaleY = posterZoom })
                     Box(Modifier.align(Alignment.Center).size(48.dp).clip(RoundedCornerShape(50))
                         .background(Color(0x99000000)), contentAlignment = Alignment.Center) {
                         Text("▶", color = White, fontSize = 21.sp)
@@ -1227,11 +1234,17 @@ private fun ContinueWatchingRail(movies: List<Movie>, positions: Map<String, Lon
 private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
         items(movies) { movie ->
+            val posterMotion = rememberInfiniteTransition(label = "movie-poster-motion")
+            val posterZoom by posterMotion.animateFloat(
+                initialValue = 1f, targetValue = 1.085f,
+                animationSpec = infiniteRepeatable(animation = tween(6800, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
+                label = "movie-poster-zoom"
+            )
             Column(Modifier.width(146.dp).clickable { onMovie(movie) }) {
                 Box(Modifier.fillMaxWidth().height(205.dp).clip(RoundedCornerShape(15.dp)).background(Panel)) {
                     AsyncImage(model = movie.poster, contentDescription = movie.title,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize())
+                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = posterZoom; scaleY = posterZoom })
                     Box(Modifier.fillMaxWidth().height(64.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.85f)))))
                     if (movie.featured) Text("OAFLIX PICK", color = White, fontSize = 8.sp,
