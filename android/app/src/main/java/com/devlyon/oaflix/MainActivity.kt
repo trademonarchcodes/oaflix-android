@@ -607,7 +607,7 @@ class MainActivity : ComponentActivity() {
                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not update My List." }
                                 }
                             },
-                            onPlayTrailer = { playingTrailer = true },
+                            onPlayTrailer = { playingTrailer = true; isPlayerOpen = true },
                             onDownload = {
                                 val target = selected!!
                                 lifecycleScope.launch {
