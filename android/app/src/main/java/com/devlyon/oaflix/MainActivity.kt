@@ -1,6 +1,11 @@
 package com.devlyon.oaflix
 
 import android.os.Bundle
+import android.content.pm.ActivityInfo
+import android.app.PictureInPictureParams
+import android.util.Rational
+import android.view.KeyEvent
+import android.view.WindowManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.media.AudioAttributes
@@ -8,6 +13,8 @@ import android.provider.Settings
 import android.Manifest
 import android.os.Build
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -109,7 +116,8 @@ data class Movie(
     val director: String? = null, val producer: String? = null,
     val runtimeMinutes: Int? = null, val contentRating: String? = null,
     val cast: List<String> = emptyList(), val featured: Boolean = false, val videoPath: String? = null, val trailer: String? = null, val trailerPath: String? = null,
-    val playbackSources: List<PlaybackRendition> = emptyList(), val subtitles: List<ViewerSubtitle> = emptyList(),
+    val playbackSources: List<PlaybackRendition> = emptyList(), val subtitles: List<ViewerSubtitle> = emptyList(), val audioTracks: List<ViewerAudioTrack> = emptyList(),
+    val introStartSeconds: Int? = null, val introEndSeconds: Int? = null,
     val contentType: String = "movie", val parentContentId: String? = null,
     val seasonNumber: Int? = null, val episodeNumber: Int? = null,
     val partNumber: Int? = null, val episodeTitle: String? = null, val isAvailable: Boolean = true
@@ -117,11 +125,19 @@ data class Movie(
 
 data class PlaybackRendition(val label: String, val height: Int, val path: String, val default: Boolean = false)
 data class ViewerSubtitle(val label: String, val language: String, val path: String)
+data class ViewerAudioTrack(val label: String, val language: String, val path: String)
 
 private val viewerTabs = listOf("Home", "Discover", "My List", "Downloads", "Profile")
 private val tabMarks = mapOf("Home" to "⌂", "Discover" to "⌕", "My List" to "♡", "Downloads" to "↓", "Profile" to "◉")
 
 class MainActivity : ComponentActivity() {
+    private var isFullscreenPlaybackActive = false
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (isFullscreenPlaybackActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
+        }
+    }
     private val api by lazy { OaflixApi(this) }
 
     private fun createNotificationChannels() {
@@ -180,6 +196,13 @@ class MainActivity : ComponentActivity() {
             var resolvedSubtitleUrl by remember { mutableStateOf<String?>(null) }
             var resolvedSubtitleLabel by remember { mutableStateOf("Subtitles") }
             var resolvedSubtitleLanguage by remember { mutableStateOf("en") }
+            var playerQuality by remember { mutableStateOf(getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).getString("video_quality", "Auto") ?: "Auto") }
+            var subtitleSelection by remember { mutableStateOf("auto") }
+            var audioSelection by remember { mutableStateOf<String?>(null) }
+            var playbackSpeed by remember { mutableFloatStateOf(1f) }
+            var autoPlayNext by remember { mutableStateOf(true) }
+            var isPlayerOpen by remember { mutableStateOf(false) }
+            var isPlayerLocked by remember { mutableStateOf(false) }
             var query by remember { mutableStateOf("") }
             var selectedTab by remember { mutableStateOf("Home") }
             var showSignOutDialog by remember { mutableStateOf(false) }
@@ -200,7 +223,7 @@ class MainActivity : ComponentActivity() {
                 if (screenBackStack.isNotEmpty()) selectedTab = screenBackStack.removeAt(screenBackStack.lastIndex)
                 else if (selectedTab != "Home") selectedTab = "Home"
             }
-            BackHandler(enabled = selected != null || selectedTab != "Home") { goBack() }
+            BackHandler(enabled = isPlayerOpen || selected != null || selectedTab != "Home") { if (isPlayerOpen) { isPlayerOpen = false; isPlayerLocked = false } else goBack() }
             var updateMessage by remember { mutableStateOf("Check for the latest official OAFLIX release.") }
             var updateState by remember { mutableStateOf(UpdateState.IDLE) }
             val viewerNotifications = remember {
@@ -249,6 +272,9 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(selected?.id) {
                 playingTrailer = false
+                subtitleSelection = "auto"
+                audioSelection = null
+                playbackSpeed = 1f
                 selected?.id?.let { id ->
                     withContext(Dispatchers.IO) { runCatching { api.recordMovieView(id) } }
                     viewedIds = listOf(id) + viewedIds.filterNot { it == id }
@@ -256,12 +282,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(selected?.id, playingTrailer) {
+            LaunchedEffect(selected?.id, playingTrailer, playerQuality, subtitleSelection, audioSelection) {
                 resolvedPlaybackUrl = null
                 resolvedSubtitleUrl = null
                 val movie = selected ?: return@LaunchedEffect
-                val qualityPreference = getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE)
-                    .getString("video_quality", "Auto") ?: "Auto"
+                val qualityPreference = playerQuality
                 val maxHeight = when (qualityPreference) {
                     "Data Saver" -> 360
                     "Standard" -> 480
@@ -276,10 +301,9 @@ class MainActivity : ComponentActivity() {
                     .filter { it.path.isNotBlank() && it.height > 0 && it.height <= maxHeight }
                     .maxByOrNull { it.height }
                     ?: movie.playbackSources.filter { it.path.isNotBlank() }.minByOrNull { it.height }
-                val path = if (playingTrailer) movie.trailerPath else rendition?.path ?: movie.videoPath
-                val subtitleTrack = if (playingTrailer) null else movie.subtitles.firstOrNull {
-                    it.language.substringBefore("-").equals(java.util.Locale.getDefault().language, true)
-                }
+                val selectedAudioTrack = if (playingTrailer) null else movie.audioTracks.firstOrNull { it.path == audioSelection }
+                val path = if (playingTrailer) movie.trailerPath else selectedAudioTrack?.path ?: rendition?.path ?: movie.videoPath
+                val subtitleTrack = if (playingTrailer || subtitleSelection == "off") null else if (subtitleSelection == "auto") movie.subtitles.firstOrNull { it.language.substringBefore("-").equals(java.util.Locale.getDefault().language, true) } else movie.subtitles.firstOrNull { it.path == subtitleSelection }
                 if (!path.isNullOrBlank()) {
                     try {
                         val urls = withContext(Dispatchers.IO) {
@@ -370,7 +394,14 @@ class MainActivity : ComponentActivity() {
                 if (playingTrailer) resolvedPlaybackUrl ?: movie.trailer
                 else offlineUris[movie.id]?.toString() ?: resolvedPlaybackUrl ?: movie.video
             }
-            val playbackQuality = getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).getString("video_quality", "Auto") ?: "Auto"
+            val playbackQuality = playerQuality
+            val nextPlayableContent = selected?.let { current -> when (current.contentType) {
+                "movie" -> movies.filter { it.contentType == "movie_part" && it.parentContentId == current.id && it.isAvailable }.sortedBy { it.partNumber ?: 0 }.firstOrNull()
+                "episode" -> movies.filter { it.contentType == "episode" && it.parentContentId == current.parentContentId && it.isAvailable }.sortedWith(compareBy<Movie> { it.seasonNumber ?: 0 }.thenBy { it.episodeNumber ?: 0 }).let { items -> items.getOrNull(items.indexOfFirst { it.id == current.id } + 1) }
+                "movie_part" -> movies.filter { it.contentType == "movie_part" && it.parentContentId == current.parentContentId && it.isAvailable }.sortedBy { it.partNumber ?: 0 }.let { items -> items.getOrNull(items.indexOfFirst { it.id == current.id } + 1) }
+                "series" -> movies.filter { it.contentType == "episode" && it.parentContentId == current.id && it.isAvailable }.sortedWith(compareBy<Movie> { it.seasonNumber ?: 0 }.thenBy { it.episodeNumber ?: 0 }).firstOrNull()
+                else -> null
+            } }
             val player = remember(videoUrl, playbackQuality, resolvedSubtitleUrl) {
                 if (videoUrl.isNullOrBlank()) null else {
                     val selector = DefaultTrackSelector(this@MainActivity)
@@ -418,6 +449,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            LaunchedEffect(player, playbackSpeed) { player?.setPlaybackSpeed(playbackSpeed) }
             DisposableEffect(player, selected?.id, playingTrailer) {
                 val activeId = selected?.id
                 val isFeaturePlayback = !playingTrailer
@@ -431,6 +463,40 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     player?.release()
+                }
+            }
+
+            DisposableEffect(player, selected?.id, isPlayerOpen, autoPlayNext, nextPlayableContent) {
+                val listener = object : androidx.media3.common.Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == androidx.media3.common.Player.STATE_ENDED && isPlayerOpen && autoPlayNext && nextPlayableContent != null) {
+                            selected = nextPlayableContent
+                            playingTrailer = false
+                        }
+                    }
+                }
+                player?.addListener(listener)
+                onDispose { player?.removeListener(listener) }
+            }
+            DisposableEffect(isPlayerOpen) {
+                isFullscreenPlaybackActive = isPlayerOpen
+                if (isPlayerOpen) {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    WindowInsetsControllerCompat(window, window.decorView).apply {
+                        hide(WindowInsetsCompat.Type.systemBars())
+                        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    }
+                } else {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+                }
+                onDispose {
+                    isFullscreenPlaybackActive = false
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
                 }
             }
 
