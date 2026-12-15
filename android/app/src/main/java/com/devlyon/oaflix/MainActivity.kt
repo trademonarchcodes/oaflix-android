@@ -1529,6 +1529,20 @@ private fun FullscreenPlayerScreen(
             })
         }
         if (!locked && controlsVisible) {
+            Box(
+                Modifier.align(Alignment.Center)
+                    .size(84.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .clickable {
+                        player?.let { p -> if (p.isPlaying) p.pause() else p.play() }
+                        controlsVisible = true
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (isPlaying) "Ⅱ" else "▶", color = Color.White,
+                    fontSize = 38.sp, fontWeight = FontWeight.Black)
+            }
             Row(Modifier.fillMaxWidth().align(Alignment.TopStart).background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("‹", color = Color.White, fontSize = 32.sp, modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 10.dp))
                 Column(Modifier.weight(1f)) {
@@ -1545,11 +1559,7 @@ private fun FullscreenPlayerScreen(
             if (showSkipIntro) Button(onClick = { onSkipIntro(introEnd) }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 78.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("SKIP INTRO  ›", fontWeight = FontWeight.Black) }
             Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))).padding(horizontal = 10.dp, vertical = 7.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (isPlaying) "Ⅱ" else "▶", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black,
-                        modifier = Modifier.clickable {
-                            player?.let { p -> if (p.isPlaying) p.pause() else p.play() }
-                            controlsVisible = true
-                        }.padding(horizontal = 12.dp, vertical = 7.dp))
+                    Spacer(Modifier.width(8.dp))
                     Slider(
                         value = if (duration > 0L) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f,
                         onValueChange = { fraction ->
