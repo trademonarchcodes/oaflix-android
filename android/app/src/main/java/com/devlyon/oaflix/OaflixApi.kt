@@ -359,6 +359,33 @@ class OaflixApi(context: Context) {
         }.toMap()
     }
 
+    fun submitViewerFeedback(category: String, subject: String, message: String) {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val body = gson.toJson(mapOf(
+            "user_id" to userId, "category" to category, "subject" to subject.trim(),
+            "message" to message.trim()
+        )).toRequestBody("application/json".toMediaType())
+        execute(request("/rest/v1/viewer_feedback", token).post(body)
+            .header("Prefer", "return=minimal").build())
+    }
+
+    fun submitCreatorApplication(
+        name: String, whatsapp: String, phone: String, email: String, introduction: String
+    ) {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val body = gson.toJson(mapOf(
+            "user_id" to userId, "applicant_name" to name.trim(),
+            "whatsapp_number" to whatsapp.trim().ifBlank { null },
+            "phone_number" to phone.trim().ifBlank { null },
+            "email" to email.trim().ifBlank { null },
+            "introduction" to introduction.trim().ifBlank { null }
+        )).toRequestBody("application/json".toMediaType())
+        execute(request("/rest/v1/creator_applications", token).post(body)
+            .header("Prefer", "return=minimal").build())
+    }
+
     fun movies(): List<Movie> {
         val token = validAccessToken()
         val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path,playback_sources,subtitle_tracks,audio_tracks,intro_start_seconds,intro_end_seconds,intro_id,content_type,parent_content_id,season_number,episode_number,part_number,episode_title&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
