@@ -74,17 +74,22 @@ class OfflineDownloadManager(context: Context) {
                 if (it.moveToFirst()) {
                     exists = true
                     val state = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    val reasonIndex = it.getColumnIndex(DownloadManager.COLUMN_REASON)
+                    val reason = if (reasonIndex >= 0) it.getInt(reasonIndex) else 0
                     if (state == DownloadManager.STATUS_SUCCESSFUL) {
                         completedAt = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP))
                     }
                     val downloaded = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
                     val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
                     progress = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0
-                    status = when (state) {
-                        DownloadManager.STATUS_SUCCESSFUL -> "Ready"
-                        DownloadManager.STATUS_FAILED -> "Failed"
-                        DownloadManager.STATUS_PAUSED -> "Paused"
-                        DownloadManager.STATUS_RUNNING -> "Downloading"
+                    status = when {
+                        state == DownloadManager.STATUS_SUCCESSFUL -> "Ready"
+                        state == DownloadManager.STATUS_FAILED -> "Failed"
+                        state == DownloadManager.STATUS_RUNNING -> "Downloading"
+                        state == DownloadManager.STATUS_PAUSED && reason == DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Waiting for Wi-Fi"
+                        state == DownloadManager.STATUS_PAUSED && reason == DownloadManager.PAUSED_WAITING_FOR_NETWORK -> "Waiting for network"
+                        state == DownloadManager.STATUS_PAUSED -> "Paused"
+                        state == DownloadManager.STATUS_PENDING -> "Queued • Waiting to start"
                         else -> "Queued"
                     }
                 }
