@@ -1157,7 +1157,7 @@ private fun MovieDetail(
                     OutlinedButton(onClick = onToggleLike, modifier = Modifier.weight(1f)) {
                         Text(if (isLiked) "♥  IN MY LIST" else "♡  MY LIST")
                     }
-                    Button(onClick = onDownload, enabled = movie.video != null && downloadStatus == null, modifier = Modifier.weight(1f),
+                    Button(onClick = onDownload, enabled = (!movie.video.isNullOrBlank() || !movie.videoPath.isNullOrBlank()) && downloadStatus == null, modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                         Text(downloadStatus ?: "↓  DOWNLOAD")
                     }
