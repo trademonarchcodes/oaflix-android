@@ -203,6 +203,9 @@ class MainActivity : ComponentActivity() {
             var autoPlayNext by remember { mutableStateOf(true) }
             var isPlayerOpen by remember { mutableStateOf(false) }
             var isPlayerLocked by remember { mutableStateOf(false) }
+            val audioManager = remember { getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager }
+            var playerBrightness by remember { mutableFloatStateOf((window.attributes.screenBrightness.takeIf { it >= 0f } ?: 0.65f).coerceIn(0.1f, 1f)) }
+            var playerVolume by remember { mutableFloatStateOf((audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)).coerceIn(0f, 1f)) }
             var query by remember { mutableStateOf("") }
             var selectedTab by remember { mutableStateOf("Home") }
             var showSignOutDialog by remember { mutableStateOf(false) }
@@ -568,6 +571,15 @@ class MainActivity : ComponentActivity() {
                             nextLabel = nextPlayableContent?.let { if (it.contentType == "movie_part") "NEXT PART" else "NEXT EPISODE" } ?: "",
                             autoPlayNext = autoPlayNext, onAutoPlayNext = { autoPlayNext = it },
                             locked = isPlayerLocked, onLock = { isPlayerLocked = !isPlayerLocked },
+                            brightness = playerBrightness, onBrightness = { value ->
+                                playerBrightness = value.coerceIn(0.1f, 1f)
+                                window.attributes = window.attributes.apply { screenBrightness = playerBrightness }
+                            },
+                            volume = playerVolume, onVolume = { value ->
+                                playerVolume = value.coerceIn(0f, 1f)
+                                val maxVolume = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (playerVolume * maxVolume).toInt(), 0)
+                            },
                             onBack = { isPlayerOpen = false; isPlayerLocked = false },
                             onNext = { nextPlayableContent?.let { selected = it; playingTrailer = false } },
                             onSkipIntro = { end -> player?.seekTo(end * 1000L) }
@@ -815,7 +827,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 persistViewerNotifications()
                                             },
-                                            onOpenUpdate = { navigateTo("App Updates") }
+                                            onOpenUpdate = { id -> markViewerNotificationRead(id); navigateTo("App Updates") }
                                         )
                                         "Notification Preferences" -> NotificationSettingsScreen()
                                         else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie ->
@@ -1371,6 +1383,7 @@ private fun FullscreenPlayerScreen(
     audioTracks: List<ViewerAudioTrack>, audioSelection: String?, onAudio: (String?) -> Unit,
     playbackSpeed: Float, onSpeed: (Float) -> Unit, hasNext: Boolean, nextLabel: String,
     autoPlayNext: Boolean, onAutoPlayNext: (Boolean) -> Unit, locked: Boolean, onLock: () -> Unit,
+    brightness: Float, onBrightness: (Float) -> Unit, volume: Float, onVolume: (Float) -> Unit,
     onBack: () -> Unit, onNext: () -> Unit, onSkipIntro: (Int) -> Unit
 ) {
     var qualityOpen by remember { mutableStateOf(false) }
@@ -1413,6 +1426,13 @@ private fun FullscreenPlayerScreen(
                     Spacer(Modifier.weight(1f))
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = autoPlayNext, onCheckedChange = onAutoPlayNext, colors = CheckboxDefaults.colors(checkedColor = Accent)); Text("AUTO NEXT", color = Color.White, fontSize = 9.sp) }
                     if (hasNext) Text(if (nextLabel.isBlank()) "NEXT ›" else "$nextLabel  ›", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.clickable(onClick = onNext).padding(6.dp))
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("☀", color = Color.White, fontSize = 15.sp)
+                    Slider(value = brightness, onValueChange = onBrightness, valueRange = 0.1f..1f, modifier = Modifier.weight(1f), colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
+                    Text("☼", color = Color.White, fontSize = 13.sp)
+                    Text("VOL", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Slider(value = volume, onValueChange = onVolume, valueRange = 0f..1f, modifier = Modifier.weight(1f), colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
                 }
             }
         } else {
