@@ -413,7 +413,7 @@ class MainActivity : ComponentActivity() {
             val videoUrl = selected?.let { movie ->
                 when {
                     playingTrailer -> resolvedPlaybackUrl ?: movie.trailer
-                    playingIntro -> resolvedPlaybackUrl
+                    playingBrandIntro || playingIntro -> resolvedPlaybackUrl
                     else -> offlineUris[movie.id]?.toString() ?: resolvedPlaybackUrl ?: movie.video
                 }
             }
@@ -437,7 +437,7 @@ class MainActivity : ComponentActivity() {
                     selector.setParameters(selector.buildUponParameters().setMaxVideoBitrate(maxBitrate))
                     ExoPlayer.Builder(this@MainActivity).setTrackSelector(selector).build().apply {
                         val item = MediaItem.Builder().setUri(videoUrl).apply {
-                            if (!playingTrailer && !playingIntro && !resolvedSubtitleUrl.isNullOrBlank()) {
+                            if (!playingTrailer && !playingBrandIntro && !playingIntro && !resolvedSubtitleUrl.isNullOrBlank()) {
                                 setSubtitleConfigurations(listOf(
                                     MediaItem.SubtitleConfiguration.Builder(Uri.parse(resolvedSubtitleUrl))
                                         .setMimeType(androidx.media3.common.MimeTypes.TEXT_VTT)
@@ -457,7 +457,7 @@ class MainActivity : ComponentActivity() {
             fun closePlayerAndSave() {
                 val active = player
                 val movieId = selected?.id
-                if (active != null && movieId != null && !playingTrailer && !playingIntro) {
+                if (active != null && movieId != null && !playingTrailer && !playingBrandIntro && !playingIntro) {
                     val position = active.currentPosition.coerceAtLeast(0L)
                     val duration = active.duration.coerceAtLeast(0L)
                     watchPositions = if (duration > 0L && position >= duration - 30_000L) watchPositions - movieId
