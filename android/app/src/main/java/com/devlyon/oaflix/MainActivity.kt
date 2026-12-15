@@ -1420,35 +1420,38 @@ private fun FullscreenPlayerScreen(
                 }
             }
             requestFocus()
-        } }, modifier = Modifier.fillMaxSize())
+        } }, modifier = Modifier.fillMaxSize(), update = { view ->
+            view.useController = !locked
+            if (locked) view.hideController()
+        })
         if (!locked) {
             Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight().pointerInput(player) {
-                    detectTapGestures(onDoubleTap = {
-                        player?.seekTo(((player.currentPosition) - 5_000L).coerceAtLeast(0L)); seekFeedback = "−5 SECONDS"
-                    }, onTap = { controlsVisible = !controlsVisible })
-                })
-                Box(Modifier.weight(1f).fillMaxHeight().pointerInput(player) {
-                    detectTapGestures(onDoubleTap = {
-                        val p = player ?: return@detectTapGestures
-                        p.seekTo((p.currentPosition + 5_000L).coerceAtMost(p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE))
-                        seekFeedback = "+5 SECONDS"
-                    }, onTap = { controlsVisible = !controlsVisible })
-                })
-            }
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight().pointerInput(brightness) {
-                    detectVerticalDragGestures(onVerticalDrag = { change, drag ->
-                        change.consume(); showBrightness = true
-                        onBrightness((brightness - drag / size.height.toFloat()).coerceIn(0.1f, 1f))
+                Box(Modifier.weight(1f).fillMaxHeight()
+                    .pointerInput(player) {
+                        detectTapGestures(onDoubleTap = {
+                            player?.seekTo(((player.currentPosition) - 5_000L).coerceAtLeast(0L)); seekFeedback = "−5 SECONDS"
+                        }, onTap = { controlsVisible = !controlsVisible })
+                    }
+                    .pointerInput(brightness) {
+                        detectVerticalDragGestures(onVerticalDrag = { change, drag ->
+                            change.consume(); showBrightness = true
+                            onBrightness((brightness - drag / size.height.toFloat()).coerceIn(0.1f, 1f))
+                        })
                     })
-                })
-                Box(Modifier.weight(1f).fillMaxHeight().pointerInput(volume) {
-                    detectVerticalDragGestures(onVerticalDrag = { change, drag ->
-                        change.consume(); showVolume = true
-                        onVolume((volume - drag / size.height.toFloat()).coerceIn(0f, 1f))
+                Box(Modifier.weight(1f).fillMaxHeight()
+                    .pointerInput(player) {
+                        detectTapGestures(onDoubleTap = {
+                            val p = player ?: return@detectTapGestures
+                            p.seekTo((p.currentPosition + 5_000L).coerceAtMost(p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE))
+                            seekFeedback = "+5 SECONDS"
+                        }, onTap = { controlsVisible = !controlsVisible })
+                    }
+                    .pointerInput(volume) {
+                        detectVerticalDragGestures(onVerticalDrag = { change, drag ->
+                            change.consume(); showVolume = true
+                            onVolume((volume - drag / size.height.toFloat()).coerceIn(0f, 1f))
+                        })
                     })
-                })
             }
             if (showBrightness) {
                 Column(Modifier.align(Alignment.CenterStart).padding(start = 18.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xCC111111)).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
