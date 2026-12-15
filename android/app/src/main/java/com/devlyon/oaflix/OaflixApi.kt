@@ -361,7 +361,7 @@ class OaflixApi(context: Context) {
 
     fun movies(): List<Movie> {
         val token = validAccessToken()
-        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path,playback_sources,subtitle_tracks,content_type,parent_content_id,season_number,episode_number,part_number,episode_title&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
+        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path,playback_sources,subtitle_tracks,audio_tracks,intro_start_seconds,intro_end_seconds,content_type,parent_content_id,season_number,episode_number,part_number,episode_title&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
         val json = execute(request(path, token).get().build())
         val type = object : TypeToken<List<Map<String, Any?>>>() {}.type
         val rows: List<Map<String, Any?>> = gson.fromJson(json, type)
@@ -419,6 +419,15 @@ class OaflixApi(context: Context) {
                     trackPath
                 )
             }.orEmpty()
+            val audioTracks = (row["audio_tracks"] as? List<*>)?.mapNotNull { item ->
+                val track = item as? Map<*, *> ?: return@mapNotNull null
+                val trackPath = track["path"]?.toString() ?: return@mapNotNull null
+                ViewerAudioTrack(
+                    track["label"]?.toString() ?: "Audio",
+                    track["language"]?.toString() ?: "en",
+                    trackPath
+                )
+            }.orEmpty()
             Movie(
                 id, row["title"]?.toString() ?: "Untitled", row["synopsis"]?.toString(), poster, video,
                 backdrop = row["backdrop_url"]?.toString(), genres = genres,
@@ -431,6 +440,9 @@ class OaflixApi(context: Context) {
                 trailerPath = trailerPath.takeIf { it.isNotBlank() },
                 playbackSources = playbackSources,
                 subtitles = subtitles,
+                audioTracks = audioTracks,
+                introStartSeconds = (row["intro_start_seconds"] as? Number)?.toInt(),
+                introEndSeconds = (row["intro_end_seconds"] as? Number)?.toInt(),
                 contentType = row["content_type"]?.toString() ?: "movie",
                 parentContentId = row["parent_content_id"]?.toString(),
                 seasonNumber = (row["season_number"] as? Number)?.toInt(),
