@@ -593,7 +593,20 @@ class MainActivity : ComponentActivity() {
                                 audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, targetVolume, 0)
                                 playerVolume = targetVolume.toFloat() / maxVolume.toFloat()
                             },
-                            onBack = { isPlayerOpen = false; isPlayerLocked = false },
+                            onBack = {
+                                player?.let { active ->
+                                    val position = active.currentPosition.coerceAtLeast(0L)
+                                    val duration = active.duration.coerceAtLeast(0L)
+                                    watchPositions = if (duration > 0L && position >= duration - 30_000L) watchPositions - currentMovie.id
+                                        else if (position > 0L) watchPositions + (currentMovie.id to position) else watchPositions
+                                    lifecycleScope.launch(Dispatchers.IO) {
+                                        runCatching { api.saveWatchProgress(currentMovie.id, position, duration) }
+                                    }
+                                }
+                                player?.pause()
+                                isPlayerOpen = false
+                                isPlayerLocked = false
+                            },
                             onNext = { nextPlayableContent?.let { selected = it; playingTrailer = false } },
                             onSkipIntro = { end -> player?.seekTo(end * 1000L) }
                         )
@@ -613,6 +626,7 @@ class MainActivity : ComponentActivity() {
                         val movieParts = if (selectedMovie.contentType == "movie") relatedItems else emptyList()
                         MovieDetail(
                             movie = selectedMovie,
+                            resumePosition = watchPositions[selectedMovie.id] ?: 0L,
                             isLiked = selectedMovie.id in likedIds,
                             downloadStatus = offlineEntries.firstOrNull { it.movie.id == selectedMovie.id }?.status,
                             message = featureMessage,
@@ -1320,31 +1334,96 @@ private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String)
     }
 }@Composable
 private fun MovieDetail(
-    movie: Movie, isLiked: Boolean, downloadStatus: String?, message: String,
+    movie: Movie, resumePosition: Long, isLiked: Boolean, downloadStatus: String?, message: String,
     relatedItems: List<Movie>, seriesEpisodes: List<Movie>, movieParts: List<Movie>, onOpenContent: (Movie) -> Unit,
     onToggleLike: () -> Unit, onPlayTrailer: () -> Unit, onPlay: () -> Unit, onDownload: () -> Unit, onBack: () -> Unit
 ) {
+    val typeLabel = when (movie.contentType) {
+        "series" -> "Series"; "episode" -> "Episode"; "documentary" -> "Documentary"
+        "short_film" -> "Short film"; "movie_part" -> "Movie part"; else -> "Movie"
+    }
+    val metadata = listOfNotNull(
+        typeLabel,
+        if (movie.contentType == "episode") "S${movie.seasonNumber ?: 1} · E${movie.episodeNumber ?: 1}"
+        else if (movie.contentType == "movie_part") "Part ${movie.partNumber ?: 1}" else null,
+        movie.contentRating, movie.runtimeMinutes?.let { "${it} min" },
+        movie.genres.takeIf { it.isNotEmpty() }?.take(3)?.joinToString(" • ")
+    )
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
         item {
             Text("←  BACK", color = Accent, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 18.dp, vertical = 14.dp))
+                modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 18.dp, vertical = 12.dp))
         }
         item {
-            AsyncImage(model = movie.backdrop ?: movie.poster, contentDescription = movie.title,
-                modifier = Modifier.fillMaxWidth().height(190.dp).background(Panel))
-        }
-        item {
-            Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
-                Text(movie.title, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
-                val typeLabel = when (movie.contentType) { "series" -> "Series"; "episode" -> "Episode"; "documentary" -> "Documentary"; "short_film" -> "Short film"; "movie_part" -> "Movie part"; else -> "Movie" }
-                val metadata = listOfNotNull(typeLabel, if (movie.contentType == "episode") "S${movie.seasonNumber ?: 1} · E${movie.episodeNumber ?: 1}" else if (movie.contentType == "movie_part") "Part ${movie.partNumber ?: 1}" else null, movie.contentRating, movie.runtimeMinutes?.let { "$it min" }, movie.genres.takeIf { it.isNotEmpty() }?.joinToString(" • "))
-                if (metadata.isNotEmpty()) Text(metadata.joinToString("  •  "), color = Cyan, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
-                Text(movie.synopsis ?: "Discover this title on OAFLIX.", color = Muted, modifier = Modifier.padding(top = 12.dp))
-                if (movie.contentType == "episode") {
-                    Text("SEASON ${movie.seasonNumber ?: 1} · EPISODE ${movie.episodeNumber ?: 1}", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-                    if (!movie.episodeTitle.isNullOrBlank()) Text(movie.episodeTitle, color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                    .heightIn(min = 230.dp, max = 390.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(16.dp)).background(Panel)
+            ) {
+                AsyncImage(
+                    model = movie.backdrop?.takeIf { it.isNotBlank() } ?: movie.poster,
+                    contentDescription = movie.title,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(listOf(Color(0x18000000), Color(0x55000000), Color(0xF2080808)))
+                ))
+                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)) {
+                    Text(movie.title, color = White, fontSize = 27.sp, lineHeight = 31.sp,
+                        fontWeight = FontWeight.Black, maxLines = 2)
+                    if (metadata.isNotEmpty()) Text(metadata.joinToString("  •  "), color = Color(0xFFE7E7E7),
+                        fontSize = 10.sp, maxLines = 2, modifier = Modifier.padding(top = 7.dp))
+                    Text(movie.synopsis?.takeIf { it.isNotBlank() } ?: "Discover this title on OAFLIX.",
+                        color = Color(0xFFE5E5E5), fontSize = 11.sp, lineHeight = 16.sp,
+                        maxLines = 3, modifier = Modifier.padding(top = 8.dp))
+                    if (movie.contentType != "series" && (!movie.videoPath.isNullOrBlank() || !movie.video.isNullOrBlank())) {
+                        Row(Modifier.fillMaxWidth().padding(top = 13.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Button(onClick = onPlay, modifier = Modifier.weight(1f).height(46.dp),
+                                shape = RoundedCornerShape(6.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Color.Black)) {
+                                Text(if (resumePosition > 30_000L) "▶  RESUME" else "▶  PLAY", fontWeight = FontWeight.Black)
+                            }
+                            OutlinedButton(onClick = onToggleLike, modifier = Modifier.weight(1f).height(46.dp),
+                                shape = RoundedCornerShape(6.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = White)) {
+                                Text(if (isLiked) "♥  MY LIST" else "＋  MY LIST")
+                            }
+                        }
+                    } else if (movie.contentType == "series") {
+                        Text("SELECT AN EPISODE TO WATCH", color = White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(top = 12.dp))
+                    }
                 }
-                if (movie.contentType == "movie_part" && movie.partNumber != null) Text("PART ${movie.partNumber}", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+        item {
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 17.dp)) {
+                if (movie.contentType == "episode") {
+                    Text("SEASON ${movie.seasonNumber ?: 1} · EPISODE ${movie.episodeNumber ?: 1}",
+                        color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    if (!movie.episodeTitle.isNullOrBlank()) Text(movie.episodeTitle, color = White,
+                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                }
+                if (movie.contentType == "movie_part" && movie.partNumber != null)
+                    Text("PART ${movie.partNumber}", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                if (!movie.director.isNullOrBlank()) Text("Director  ${movie.director}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                if (!movie.producer.isNullOrBlank()) Text("Producer  ${movie.producer}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                if (movie.cast.isNotEmpty()) Text("Starring  ${movie.cast.joinToString(", ")}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                if (!movie.trailer.isNullOrBlank()) {
+                    OutlinedButton(onClick = onPlayTrailer, modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)) {
+                        Text("▶  WATCH TRAILER", fontWeight = FontWeight.Bold)
+                    }
+                }
+                Button(onClick = onDownload,
+                    enabled = (!movie.video.isNullOrBlank() || !movie.videoPath.isNullOrBlank()) && downloadStatus == null,
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                    Text(downloadStatus ?: "↓  DOWNLOAD")
+                }
+                if (message.isNotBlank()) Text(message, color = Cyan, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                 if (movie.contentType == "movie" && movieParts.isNotEmpty()) {
                     Text("PARTS", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 20.dp))
                     movieParts.forEach { part ->
@@ -1361,44 +1440,20 @@ private fun MovieDetail(
                             modifier = Modifier.fillMaxWidth().clickable { onOpenContent(episode) }.padding(vertical = 12.dp))
                     }
                 }
-                if (movie.contentType == "episode" || movie.contentType == "movie_part" || (movie.contentType == "movie" && movieParts.isNotEmpty())) {
+                if (movie.contentType == "episode" || movie.contentType == "movie_part") {
                     val index = relatedItems.indexOfFirst { it.id == movie.id }
-                    val previous = if (movie.contentType == "movie") null else relatedItems.getOrNull(index - 1)
-                    val next = if (movie.contentType == "movie") relatedItems.firstOrNull() else relatedItems.getOrNull(index + 1)
+                    val previous = relatedItems.getOrNull(index - 1)
+                    val next = relatedItems.getOrNull(index + 1)
                     if (previous != null || next != null) Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (previous != null) OutlinedButton(onClick = { onOpenContent(previous) }, modifier = Modifier.weight(1f)) { Text(if (movie.contentType == "movie_part") "← PREVIOUS PART" else "← PREVIOUS EPISODE") }
-                        if (next != null) Button(onClick = { onOpenContent(next) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text(if (movie.contentType == "movie" || movie.contentType == "movie_part") "NEXT PART →" else "NEXT EPISODE →") }
+                        if (next != null) Button(onClick = { onOpenContent(next) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text(if (movie.contentType == "movie_part") "NEXT PART →" else "NEXT EPISODE →") }
                     }
                 }
-                if (!movie.director.isNullOrBlank()) Text("Director  ${movie.director}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
-                if (movie.cast.isNotEmpty()) Text("Starring  ${movie.cast.joinToString(", ")}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
-                if (!movie.trailer.isNullOrBlank()) {
-                    OutlinedButton(onClick = onPlayTrailer, modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)) {
-                        Text("▶  WATCH TRAILER", fontWeight = FontWeight.Bold)
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = onToggleLike, modifier = Modifier.weight(1f)) {
-                        Text(if (isLiked) "♥  IN MY LIST" else "♡  MY LIST")
-                    }
-                    Button(onClick = onDownload, enabled = (!movie.video.isNullOrBlank() || !movie.videoPath.isNullOrBlank()) && downloadStatus == null, modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                        Text(downloadStatus ?: "↓  DOWNLOAD")
-                    }
-                }
-                if (message.isNotBlank()) Text(message, color = Cyan, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
-                if (movie.contentType != "series" && (!movie.videoPath.isNullOrBlank() || !movie.video.isNullOrBlank())) {
-                    Button(onClick = onPlay, modifier = Modifier.fillMaxWidth().padding(top = 18.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                        Text("▶  PLAY NOW", fontWeight = FontWeight.Black)
-                    }
-                } else if (movie.contentType == "series") {
-                    Text("Choose an episode to watch in full screen.", color = Muted, modifier = Modifier.padding(top = 18.dp))
-                } else Text("This title is not available to stream yet.", color = Muted, modifier = Modifier.padding(top = 18.dp))
             }
         }
     }
-}@Composable
+}
+@Composable
 private fun FullscreenPlayerScreen(
     movie: Movie, player: ExoPlayer?, quality: String, onQuality: (String) -> Unit,
     subtitles: List<ViewerSubtitle>, subtitleSelection: String, onSubtitle: (String) -> Unit,
@@ -1531,7 +1586,7 @@ private fun FullscreenPlayerScreen(
         if (!locked && controlsVisible) {
             Box(
                 Modifier.align(Alignment.Center)
-                    .size(84.dp)
+                    .size(92.dp)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.62f))
                     .clickable {
