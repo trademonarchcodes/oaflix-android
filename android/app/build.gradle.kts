@@ -12,7 +12,7 @@ android {
         applicationId = "com.devlyon.oaflix"
         minSdk = 24
         targetSdk = 35
-        versionCode = System.getenv("OAFLIX_VERSION_CODE")?.toIntOrNull() ?: 9
+        versionCode = System.getenv("OAFLIX_VERSION_CODE")?.toIntOrNull() ?: 28
         versionName = System.getenv("OAFLIX_VERSION_NAME") ?: "1.3.15"
         buildConfigField("String", "SUPABASE_URL", "\"https://ucmjkynbsuwvaqtfzrcq.supabase.co\"")
         buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_M-YFR6WlHVbmPQiq6GY3Yg_-6ec8GOP\"")
