@@ -548,6 +548,30 @@ class MainActivity : ComponentActivity() {
                         )
                     } else if (showLoginReveal) {
                         LoginRevealScreen()
+                    } else if (selected != null && isPlayerOpen) {
+                        val currentMovie = selected!!
+                        FullscreenPlayerScreen(
+                            movie = currentMovie, player = player,
+                            quality = playerQuality, onQuality = { value ->
+                                player?.let { p -> watchPositions = watchPositions + (currentMovie.id to p.currentPosition) }
+                                playerQuality = value
+                                getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).edit().putString("video_quality", value).apply()
+                            },
+                            subtitles = currentMovie.subtitles, subtitleSelection = subtitleSelection, onSubtitle = { value ->
+                                player?.let { p -> watchPositions = watchPositions + (currentMovie.id to p.currentPosition) }; subtitleSelection = value
+                            },
+                            audioTracks = currentMovie.audioTracks, audioSelection = audioSelection, onAudio = { value ->
+                                player?.let { p -> watchPositions = watchPositions + (currentMovie.id to p.currentPosition) }; audioSelection = value
+                            },
+                            playbackSpeed = playbackSpeed, onSpeed = { playbackSpeed = it },
+                            hasNext = nextPlayableContent != null,
+                            nextLabel = nextPlayableContent?.let { if (it.contentType == "movie_part") "NEXT PART" else "NEXT EPISODE" } ?: "",
+                            autoPlayNext = autoPlayNext, onAutoPlayNext = { autoPlayNext = it },
+                            locked = isPlayerLocked, onLock = { isPlayerLocked = !isPlayerLocked },
+                            onBack = { isPlayerOpen = false; isPlayerLocked = false },
+                            onNext = { nextPlayableContent?.let { selected = it; playingTrailer = false } },
+                            onSkipIntro = { end -> player?.seekTo(end * 1000L) }
+                        )
                     } else if (selected != null) {
                         val selectedMovie = selected!!
                         val relatedItems = when (selectedMovie.contentType) {
@@ -563,14 +587,15 @@ class MainActivity : ComponentActivity() {
                             .sortedWith(compareBy<Movie> { it.seasonNumber ?: 0 }.thenBy { it.episodeNumber ?: 0 }) else emptyList()
                         val movieParts = if (selectedMovie.contentType == "movie") relatedItems else emptyList()
                         MovieDetail(
-                            movie = selectedMovie, player = player,
+                            movie = selectedMovie,
                             isLiked = selectedMovie.id in likedIds,
                             downloadStatus = offlineEntries.firstOrNull { it.movie.id == selectedMovie.id }?.status,
                             message = featureMessage,
                             relatedItems = relatedItems,
                             seriesEpisodes = seriesEpisodes,
                             movieParts = movieParts,
-                            onOpenContent = { selected = it; playingTrailer = false },
+                            onOpenContent = { selected = it; playingTrailer = false; isPlayerOpen = it.contentType != "series" },
+                            onPlay = { isPlayerOpen = true },
                             onToggleLike = {
                                 val target = selected!!
                                 val next = target.id !in likedIds
@@ -593,7 +618,7 @@ class MainActivity : ComponentActivity() {
                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not start download." }
                                 }
                             },
-                            onBack = { selected = null; playingTrailer = false }
+                            onBack = { selected = null; playingTrailer = false; isPlayerOpen = false }
                         )
                     } else {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -1261,9 +1286,9 @@ private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String)
     }
 }@Composable
 private fun MovieDetail(
-    movie: Movie, player: ExoPlayer?, isLiked: Boolean, downloadStatus: String?, message: String,
+    movie: Movie, isLiked: Boolean, downloadStatus: String?, message: String,
     relatedItems: List<Movie>, seriesEpisodes: List<Movie>, movieParts: List<Movie>, onOpenContent: (Movie) -> Unit,
-    onToggleLike: () -> Unit, onPlayTrailer: () -> Unit, onDownload: () -> Unit, onBack: () -> Unit
+    onToggleLike: () -> Unit, onPlayTrailer: () -> Unit, onPlay: () -> Unit, onDownload: () -> Unit, onBack: () -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
         item {
@@ -1329,19 +1354,74 @@ private fun MovieDetail(
                     }
                 }
                 if (message.isNotBlank()) Text(message, color = Cyan, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
-                if (player == null) Text(if (movie.contentType == "series") "Select an episode above to start watching." else "This title is not available to stream yet.", color = Muted, modifier = Modifier.padding(top = 18.dp))
-                else {
-                    AndroidView(factory = { context -> PlayerView(context).apply {
-                        this.player = player
-                        useController = true
-                        controllerAutoShow = true
-                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                    } }, modifier = Modifier.fillMaxWidth().height(235.dp).padding(top = 18.dp))
-                }
+                if (movie.contentType != "series" && (!movie.videoPath.isNullOrBlank() || !movie.video.isNullOrBlank())) {
+                    Button(onClick = onPlay, modifier = Modifier.fillMaxWidth().padding(top = 18.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                        Text("▶  PLAY NOW", fontWeight = FontWeight.Black)
+                    }
+                } else if (movie.contentType == "series") {
+                    Text("Choose an episode to watch in full screen.", color = Muted, modifier = Modifier.padding(top = 18.dp))
+                } else Text("This title is not available to stream yet.", color = Muted, modifier = Modifier.padding(top = 18.dp))
             }
         }
     }
 }@Composable
+private fun FullscreenPlayerScreen(
+    movie: Movie, player: ExoPlayer?, quality: String, onQuality: (String) -> Unit,
+    subtitles: List<ViewerSubtitle>, subtitleSelection: String, onSubtitle: (String) -> Unit,
+    audioTracks: List<ViewerAudioTrack>, audioSelection: String?, onAudio: (String?) -> Unit,
+    playbackSpeed: Float, onSpeed: (Float) -> Unit, hasNext: Boolean, nextLabel: String,
+    autoPlayNext: Boolean, onAutoPlayNext: (Boolean) -> Unit, locked: Boolean, onLock: () -> Unit,
+    onBack: () -> Unit, onNext: () -> Unit, onSkipIntro: (Int) -> Unit
+) {
+    var qualityOpen by remember { mutableStateOf(false) }
+    var subtitlesOpen by remember { mutableStateOf(false) }
+    var audioOpen by remember { mutableStateOf(false) }
+    var speedOpen by remember { mutableStateOf(false) }
+    var position by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(player) { while (true) { position = player?.currentPosition ?: 0L; delay(500) } }
+    val introStart = (movie.introStartSeconds ?: -1).coerceAtLeast(0) * 1000L
+    val introEnd = (movie.introEndSeconds ?: -1).coerceAtLeast(0)
+    val showSkipIntro = introEnd > 0 && position >= introStart && position < introEnd * 1000L
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(factory = { context -> PlayerView(context).apply {
+            this.player = player; useController = true; controllerAutoShow = true
+            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING); setKeepContentOnPlayerReset(true)
+            isFocusable = true; isFocusableInTouchMode = true
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) false else when (keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { player?.let { if (it.isPlaying) it.pause() else it.play() }; true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { player?.seekTo((player?.currentPosition ?: 0L) - 10_000L); true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { player?.seekTo((player?.currentPosition ?: 0L) + 10_000L); true }
+                    else -> false
+                }
+            }
+            requestFocus()
+        } }, modifier = Modifier.fillMaxSize())
+        if (!locked) {
+            Row(Modifier.fillMaxWidth().align(Alignment.TopStart).background(Brush.verticalGradient(listOf(Color(0xB8000000), Color.Transparent))).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("‹", color = Color.White, fontSize = 32.sp, modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 10.dp))
+                Text("OAFLIX", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
+                Text("🔒 LOCK", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onLock).padding(10.dp))
+            }
+            if (showSkipIntro) Button(onClick = { onSkipIntro(introEnd) }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 78.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("SKIP INTRO  ›", fontWeight = FontWeight.Black) }
+            Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))).padding(horizontal = 10.dp, vertical = 7.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box { Text("QUALITY", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { qualityOpen = true }.padding(6.dp)); DropdownMenu(expanded = qualityOpen, onDismissRequest = { qualityOpen = false }) { listOf("Auto", "Data Saver", "Standard", "High").forEach { item -> DropdownMenuItem(text = { Text(item) }, onClick = { onQuality(item); qualityOpen = false }) } } }
+                    Box { Text("SUBS", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { subtitlesOpen = true }.padding(6.dp)); DropdownMenu(expanded = subtitlesOpen, onDismissRequest = { subtitlesOpen = false }) { DropdownMenuItem(text = { Text("Auto") }, onClick = { onSubtitle("auto"); subtitlesOpen = false }); DropdownMenuItem(text = { Text("Off") }, onClick = { onSubtitle("off"); subtitlesOpen = false }); subtitles.forEach { track -> DropdownMenuItem(text = { Text(track.label) }, onClick = { onSubtitle(track.path); subtitlesOpen = false }) } } }
+                    Box { Text("AUDIO", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { audioOpen = true }.padding(6.dp)); DropdownMenu(expanded = audioOpen, onDismissRequest = { audioOpen = false }) { DropdownMenuItem(text = { Text("Original") }, onClick = { onAudio(null); audioOpen = false }); audioTracks.forEach { track -> DropdownMenuItem(text = { Text(track.label) }, onClick = { onAudio(track.path); audioOpen = false }) } } }
+                    Box { Text("${playbackSpeed}x", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { speedOpen = true }.padding(6.dp)); DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) { listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed -> DropdownMenuItem(text = { Text("${speed}x") }, onClick = { onSpeed(speed); speedOpen = false }) } } }
+                    Spacer(Modifier.weight(1f))
+                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = autoPlayNext, onCheckedChange = onAutoPlayNext, colors = CheckboxDefaults.colors(checkedColor = Accent)); Text("AUTO NEXT", color = Color.White, fontSize = 9.sp) }
+                    if (hasNext) Text("NEXT ›", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.clickable(onClick = onNext).padding(6.dp))
+                }
+            }
+        } else {
+            Text("UNLOCK", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.TopStart).padding(14.dp).background(Color(0x99000000), RoundedCornerShape(8.dp)).clickable(onClick = onLock).padding(10.dp))
+        }
+    }
+}
+
+@Composable
 private fun EmptyFeatureScreen(title: String, description: String, mark: String) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(mark, color = Accent, fontSize = 54.sp)
