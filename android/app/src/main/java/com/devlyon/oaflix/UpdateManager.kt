@@ -53,26 +53,17 @@ class UpdateManager(
                     .header("User-Agent", "OAFLIX-Android-Updater")
                     .build()
                 val release = http.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) error("Could not check official releases (HTTP ${response.code}). Please try again.")
-                    Gson().fromJson(response.body?.string() ?: error("Empty release response."), Map::class.java)
+                    if (!response.isSuccessful) error("Could not check the OAFLIX update manifest (HTTP ${response.code}). Please try again.")
+                    Gson().fromJson(response.body?.string() ?: error("Empty update manifest."), Map::class.java)
                 }
-                if (release["draft"] == true || release["prerelease"] == true) {
-                    status("No stable OAFLIX update is available yet.", UpdateState.IDLE)
-                    return@Thread
-                }
-                val tag = release["tag_name"]?.toString()?.removePrefix("v")
-                    ?: error("The official release has no version tag.")
-                if (!tag.matches(Regex("[0-9]+(\\.[0-9]+){1,3}"))) error("The official release version is invalid.")
-                val assetList = release["assets"] as? List<*> ?: emptyList<Any>()
-                val apk = assetList.mapNotNull { it as? Map<*, *> }
-                    .firstOrNull {
-                        it["name"]?.toString()?.equals("app-release.apk", true) == true ||
-                            it["name"]?.toString()?.endsWith(".apk", true) == true
-                    } ?: error("The latest stable release does not contain an APK yet.")
-                val url = apk["browser_download_url"]?.toString()
-                    ?: error("The official APK download link is missing.")
+                val tag = release["version"]?.toString()?.removePrefix("v")
+                    ?: error("The update manifest has no version.")
+                if (!tag.matches(Regex("[0-9]+(\\\\.[0-9]+){1,3}"))) error("The update manifest version is invalid.")
+                val url = release["apkUrl"]?.toString()
+                    ?: error("The update manifest has no APK download link.")
                 val parsed = Uri.parse(url)
-                if (parsed.scheme != "https" || parsed.host != "github.com") {
+                if (parsed.scheme != "https" || parsed.host != "github.com" ||
+                    !parsed.path.orEmpty().contains("/releases/download/")) {
                     error("The release APK link did not pass the security check.")
                 }
                 if (compareVersions(tag, BuildConfig.VERSION_NAME) <= 0) {
