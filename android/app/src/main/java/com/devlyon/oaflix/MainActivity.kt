@@ -579,9 +579,10 @@ class MainActivity : ComponentActivity() {
                                 window.attributes = window.attributes.apply { screenBrightness = playerBrightness }
                             },
                             volume = playerVolume, onVolume = { value ->
-                                playerVolume = value.coerceIn(0f, 1f)
                                 val maxVolume = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (playerVolume * maxVolume).toInt(), 0)
+                                val targetVolume = (value.coerceIn(0f, 1f) * maxVolume).let { kotlin.math.round(it).toInt() }.coerceIn(0, maxVolume)
+                                audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, targetVolume, 0)
+                                playerVolume = targetVolume.toFloat() / maxVolume.toFloat()
                             },
                             onBack = { isPlayerOpen = false; isPlayerLocked = false },
                             onNext = { nextPlayableContent?.let { selected = it; playingTrailer = false } },
@@ -1550,7 +1551,7 @@ private fun FullscreenPlayerScreen(
                     Box { Text("${playbackSpeed}x", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { speedOpen = true }.padding(6.dp)); DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) { listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed -> DropdownMenuItem(text = { Text("${speed}x") }, onClick = { onSpeed(speed); speedOpen = false }) } } }
                     Spacer(Modifier.weight(1f))
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = autoPlayNext, onCheckedChange = onAutoPlayNext, colors = CheckboxDefaults.colors(checkedColor = Accent)); Text("AUTO NEXT", color = Color.White, fontSize = 9.sp) }
-                    if (hasNext) Text(if (nextLabel.isBlank()) "NEXT ›" else "\$nextLabel  ›", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.clickable(onClick = onNext).padding(6.dp))
+                    if (hasNext) Text(if (nextLabel.isBlank()) "NEXT ›" else "$nextLabel  ›", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.clickable(onClick = onNext).padding(6.dp))
                 }
             }
         }
