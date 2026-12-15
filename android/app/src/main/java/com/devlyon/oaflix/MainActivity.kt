@@ -109,7 +109,10 @@ data class Movie(
     val director: String? = null, val producer: String? = null,
     val runtimeMinutes: Int? = null, val contentRating: String? = null,
     val cast: List<String> = emptyList(), val featured: Boolean = false, val videoPath: String? = null, val trailer: String? = null, val trailerPath: String? = null,
-    val playbackSources: List<PlaybackRendition> = emptyList(), val subtitles: List<ViewerSubtitle> = emptyList()
+    val playbackSources: List<PlaybackRendition> = emptyList(), val subtitles: List<ViewerSubtitle> = emptyList(),
+    val contentType: String = "movie", val parentContentId: String? = null,
+    val seasonNumber: Int? = null, val episodeNumber: Int? = null,
+    val partNumber: Int? = null, val episodeTitle: String? = null
 )
 
 data class PlaybackRendition(val label: String, val height: Int, val path: String, val default: Boolean = false)
@@ -480,11 +483,21 @@ class MainActivity : ComponentActivity() {
                     } else if (showLoginReveal) {
                         LoginRevealScreen()
                     } else if (selected != null) {
+                        val selectedMovie = selected!!
+                        val relatedItems = if (selectedMovie.contentType == "episode" || selectedMovie.contentType == "movie_part") {
+                            movies.filter { it.contentType == selectedMovie.contentType && it.parentContentId == selectedMovie.parentContentId }
+                                .sortedWith(if (selectedMovie.contentType == "episode") compareBy<Movie> { it.seasonNumber ?: 0 }.thenBy { it.episodeNumber ?: 0 } else compareBy<Movie> { it.partNumber ?: 0 })
+                        } else emptyList()
+                        val seriesEpisodes = if (selectedMovie.contentType == "series") movies.filter { it.contentType == "episode" && it.parentContentId == selectedMovie.id }
+                            .sortedWith(compareBy<Movie> { it.seasonNumber ?: 0 }.thenBy { it.episodeNumber ?: 0 }) else emptyList()
                         MovieDetail(
-                            movie = selected!!, player = player,
-                            isLiked = selected!!.id in likedIds,
-                            downloadStatus = offlineEntries.firstOrNull { it.movie.id == selected!!.id }?.status,
+                            movie = selectedMovie, player = player,
+                            isLiked = selectedMovie.id in likedIds,
+                            downloadStatus = offlineEntries.firstOrNull { it.movie.id == selectedMovie.id }?.status,
                             message = featureMessage,
+                            relatedItems = relatedItems,
+                            seriesEpisodes = seriesEpisodes,
+                            onOpenContent = { selected = it; playingTrailer = false },
                             onToggleLike = {
                                 val target = selected!!
                                 val next = target.id !in likedIds
@@ -1176,6 +1189,7 @@ private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String)
 }@Composable
 private fun MovieDetail(
     movie: Movie, player: ExoPlayer?, isLiked: Boolean, downloadStatus: String?, message: String,
+    relatedItems: List<Movie>, seriesEpisodes: List<Movie>, onOpenContent: (Movie) -> Unit,
     onToggleLike: () -> Unit, onPlayTrailer: () -> Unit, onDownload: () -> Unit, onBack: () -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
@@ -1193,6 +1207,29 @@ private fun MovieDetail(
                 val metadata = listOfNotNull(movie.contentRating, movie.runtimeMinutes?.let { "$it min" }, movie.genres.takeIf { it.isNotEmpty() }?.joinToString(" • "))
                 if (metadata.isNotEmpty()) Text(metadata.joinToString("  •  "), color = Cyan, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
                 Text(movie.synopsis ?: "Discover this title on OAFLIX.", color = Muted, modifier = Modifier.padding(top = 12.dp))
+                if (movie.contentType == "episode") {
+                    Text("SEASON ${movie.seasonNumber ?: 1} · EPISODE ${movie.episodeNumber ?: 1}", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                    if (!movie.episodeTitle.isNullOrBlank()) Text(movie.episodeTitle, color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                }
+                if (movie.contentType == "movie_part" && movie.partNumber != null) Text("PART ${movie.partNumber}", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                if (movie.contentType == "series") {
+                    Text("EPISODES", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 20.dp))
+                    if (seriesEpisodes.isEmpty()) Text("Episodes will appear here as they are published.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                    seriesEpisodes.forEach { episode ->
+                        Text("S${episode.seasonNumber ?: 1} · E${episode.episodeNumber ?: 1}   ${episode.episodeTitle?.takeIf { it.isNotBlank() } ?: episode.title}   ›",
+                            color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.fillMaxWidth().clickable { onOpenContent(episode) }.padding(vertical = 12.dp))
+                    }
+                }
+                if (movie.contentType == "episode" || movie.contentType == "movie_part") {
+                    val index = relatedItems.indexOfFirst { it.id == movie.id }
+                    val previous = relatedItems.getOrNull(index - 1)
+                    val next = relatedItems.getOrNull(index + 1)
+                    if (previous != null || next != null) Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (previous != null) OutlinedButton(onClick = { onOpenContent(previous) }, modifier = Modifier.weight(1f)) { Text(if (movie.contentType == "movie_part") "← PREVIOUS PART" else "← PREVIOUS EPISODE") }
+                        if (next != null) Button(onClick = { onOpenContent(next) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text(if (movie.contentType == "movie_part") "NEXT PART →" else "NEXT EPISODE →") }
+                    }
+                }
                 if (!movie.director.isNullOrBlank()) Text("Director  ${movie.director}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                 if (movie.cast.isNotEmpty()) Text("Starring  ${movie.cast.joinToString(", ")}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
                 if (!movie.trailer.isNullOrBlank()) {
