@@ -371,7 +371,8 @@ class OaflixApi(context: Context) {
     }
 
     fun submitCreatorApplication(
-        name: String, whatsapp: String, phone: String, email: String, introduction: String
+        name: String, whatsapp: String, phone: String, email: String, introduction: String,
+        creatorType: String, portfolioUrl: String
     ) {
         val token = validAccessToken()
         val userId = currentUserId(token)
@@ -380,7 +381,9 @@ class OaflixApi(context: Context) {
             "whatsapp_number" to whatsapp.trim().ifBlank { null },
             "phone_number" to phone.trim().ifBlank { null },
             "email" to email.trim().ifBlank { null },
-            "introduction" to introduction.trim().ifBlank { null }
+            "introduction" to introduction.trim().ifBlank { null },
+            "creator_type" to creatorType,
+            "portfolio_url" to portfolioUrl.trim().ifBlank { null }
         )).toRequestBody("application/json".toMediaType())
         execute(request("/rest/v1/creator_applications", token).post(body)
             .header("Prefer", "return=minimal").build())
