@@ -108,8 +108,12 @@ data class Movie(
     val backdrop: String? = null, val genres: List<String> = emptyList(),
     val director: String? = null, val producer: String? = null,
     val runtimeMinutes: Int? = null, val contentRating: String? = null,
-    val cast: List<String> = emptyList(), val featured: Boolean = false, val videoPath: String? = null, val trailer: String? = null, val trailerPath: String? = null
+    val cast: List<String> = emptyList(), val featured: Boolean = false, val videoPath: String? = null, val trailer: String? = null, val trailerPath: String? = null,
+    val playbackSources: List<PlaybackRendition> = emptyList(), val subtitles: List<ViewerSubtitle> = emptyList()
 )
+
+data class PlaybackRendition(val label: String, val height: Int, val path: String, val default: Boolean = false)
+data class ViewerSubtitle(val label: String, val language: String, val path: String)
 
 private val viewerTabs = listOf("Home", "Discover", "My List", "Downloads", "Profile")
 private val tabMarks = mapOf("Home" to "⌂", "Discover" to "⌕", "My List" to "♡", "Downloads" to "↓", "Profile" to "◉")
@@ -248,12 +252,41 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(selected?.id, playingTrailer) {
                 resolvedPlaybackUrl = null
+                resolvedSubtitleUrl = null
                 val movie = selected ?: return@LaunchedEffect
-                val path = if (playingTrailer) movie.trailerPath else movie.videoPath
+                val qualityPreference = getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE)
+                    .getString("video_quality", "Auto") ?: "Auto"
+                val maxHeight = when (qualityPreference) {
+                    "Data Saver" -> 360
+                    "Standard" -> 480
+                    "High" -> 1080
+                    else -> {
+                        val connectivity = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                        val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+                        if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true) 1080 else 720
+                    }
+                }
+                val rendition = if (playingTrailer) null else movie.playbackSources
+                    .filter { it.path.isNotBlank() && it.height > 0 && it.height <= maxHeight }
+                    .maxByOrNull { it.height }
+                    ?: movie.playbackSources.filter { it.path.isNotBlank() }.minByOrNull { it.height }
+                val path = if (playingTrailer) movie.trailerPath else rendition?.path ?: movie.videoPath
+                val subtitleTrack = if (playingTrailer) null else movie.subtitles.firstOrNull {
+                    it.language.substringBefore("-").equals(java.util.Locale.getDefault().language, true)
+                }
                 if (!path.isNullOrBlank()) {
                     try {
-                        val url = withContext(Dispatchers.IO) { api.signedMediaUrl(path) }
-                        if (selected?.id == movie.id) resolvedPlaybackUrl = url
+                        val urls = withContext(Dispatchers.IO) {
+                            api.signedMediaUrl(path) to subtitleTrack?.path?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) }
+                        }
+                        if (selected?.id == movie.id) {
+                            resolvedPlaybackUrl = urls.first
+                            resolvedSubtitleUrl = urls.second
+                            if (subtitleTrack != null) {
+                                resolvedSubtitleLabel = subtitleTrack.label
+                                resolvedSubtitleLanguage = subtitleTrack.language
+                            }
+                        }
                     } catch (e: Exception) {
                         featureMessage = e.message ?: "Could not prepare this video. Please try again."
                     }
@@ -332,7 +365,7 @@ class MainActivity : ComponentActivity() {
                 else offlineUris[movie.id]?.toString() ?: resolvedPlaybackUrl ?: movie.video
             }
             val playbackQuality = getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).getString("video_quality", "Auto") ?: "Auto"
-            val player = remember(videoUrl, playbackQuality) {
+            val player = remember(videoUrl, playbackQuality, resolvedSubtitleUrl) {
                 if (videoUrl.isNullOrBlank()) null else {
                     val selector = DefaultTrackSelector(this@MainActivity)
                     val maxBitrate = when (playbackQuality) {
@@ -343,7 +376,19 @@ class MainActivity : ComponentActivity() {
                     }
                     selector.setParameters(selector.buildUponParameters().setMaxVideoBitrate(maxBitrate))
                     ExoPlayer.Builder(this@MainActivity).setTrackSelector(selector).build().apply {
-                        setMediaItem(MediaItem.fromUri(videoUrl))
+                        val item = MediaItem.Builder().setUri(videoUrl).apply {
+                            if (!playingTrailer && !resolvedSubtitleUrl.isNullOrBlank()) {
+                                setSubtitleConfigurations(listOf(
+                                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(resolvedSubtitleUrl))
+                                        .setMimeType(androidx.media3.common.MimeTypes.TEXT_VTT)
+                                        .setLanguage(resolvedSubtitleLanguage)
+                                        .setLabel(resolvedSubtitleLabel)
+                                        .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT)
+                                        .build()
+                                ))
+                            }
+                        }.build()
+                        setMediaItem(item)
                         prepare()
                         playWhenReady = true
                     }
