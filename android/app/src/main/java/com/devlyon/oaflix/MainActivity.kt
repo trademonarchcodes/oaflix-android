@@ -783,11 +783,11 @@ class MainActivity : ComponentActivity() {
                                         )
                                         "Become a Creator" -> CreatorApplicationScreen(
                                             busy = busy, message = featureMessage, onBack = { goBack() },
-                                            onSubmit = { name, whatsapp, phone, email, introduction ->
+                                            onSubmit = { name, whatsapp, phone, email, introduction, creatorType, portfolioUrl ->
                                                 lifecycleScope.launch {
                                                     busy = true; featureMessage = ""
                                                     try {
-                                                        withContext(Dispatchers.IO) { api.submitCreatorApplication(name, whatsapp, phone, email, introduction) }
+                                                        withContext(Dispatchers.IO) { api.submitCreatorApplication(name, whatsapp, phone, email, introduction, creatorType, portfolioUrl) }
                                                         featureMessage = "Your Creator application has been submitted. The OAFLIX team will contact you."
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not submit your application. Please try again." }
                                                     busy = false
@@ -2100,13 +2100,15 @@ private fun ViewerFeedbackScreen(
 @Composable
 private fun CreatorApplicationScreen(
     busy: Boolean, message: String, onBack: () -> Unit,
-    onSubmit: (String, String, String, String, String) -> Unit
+    onSubmit: (String, String, String, String, String, String, String) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var whatsapp by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var introduction by remember { mutableStateOf("") }
+    var creatorType by remember { mutableStateOf("both") }
+    var portfolioUrl by remember { mutableStateOf("") }
     val hasContact = whatsapp.isNotBlank() || phone.isNotBlank() || email.isNotBlank()
     Column(Modifier.fillMaxSize().background(Ink).padding(18.dp)) {
         TextButton(onClick = onBack) { Text("‹  BACK TO PROFILE", color = Accent) }
@@ -2117,10 +2119,20 @@ private fun CreatorApplicationScreen(
         OutlinedTextField(value = whatsapp, onValueChange = { whatsapp = it }, label = { Text("WhatsApp number (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Call number (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
         OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email address (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        Text("WHAT DO YOU CREATE?", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp, bottom = 7.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("movies", "videos", "both").forEach { choice ->
+                Button(onClick = { creatorType = choice }, modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (creatorType == choice) Accent else Panel)) {
+                    Text(choice.replaceFirstChar { it.uppercase() }, fontSize = 11.sp)
+                }
+            }
+        }
+        OutlinedTextField(value = portfolioUrl, onValueChange = { portfolioUrl = it }, label = { Text("Portfolio / sample-work URL (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
         OutlinedTextField(value = introduction, onValueChange = { introduction = it }, label = { Text("Tell us about your work (optional)") }, minLines = 3, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
         Text("You can provide WhatsApp, call, email, or all three. One contact method is required.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
         if (message.isNotBlank()) Text(message, color = if (message.startsWith("Your Creator")) Color(0xFF79D99A) else Accent, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
-        Button(onClick = { onSubmit(name, whatsapp, phone, email, introduction) }, enabled = !busy && name.isNotBlank() && hasContact,
+        Button(onClick = { onSubmit(name, whatsapp, phone, email, introduction, creatorType, portfolioUrl) }, enabled = !busy && name.isNotBlank() && hasContact,
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
             Text(if (busy) "SUBMITTING…" else "SUBMIT CREATOR REQUEST")
         }
