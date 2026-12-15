@@ -1211,7 +1211,8 @@ private fun MovieDetail(
         item {
             Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
                 Text(movie.title, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
-                val metadata = listOfNotNull(movie.contentRating, movie.runtimeMinutes?.let { "$it min" }, movie.genres.takeIf { it.isNotEmpty() }?.joinToString(" • "))
+                val typeLabel = when (movie.contentType) { "series" -> "Series"; "episode" -> "Episode"; "documentary" -> "Documentary"; "short_film" -> "Short film"; "movie_part" -> "Movie part"; else -> "Movie" }
+                val metadata = listOfNotNull(typeLabel, if (movie.contentType == "episode") "S${movie.seasonNumber ?: 1} · E${movie.episodeNumber ?: 1}" else if (movie.contentType == "movie_part") "Part ${movie.partNumber ?: 1}" else null, movie.contentRating, movie.runtimeMinutes?.let { "$it min" }, movie.genres.takeIf { it.isNotEmpty() }?.joinToString(" • "))
                 if (metadata.isNotEmpty()) Text(metadata.joinToString("  •  "), color = Cyan, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
                 Text(movie.synopsis ?: "Discover this title on OAFLIX.", color = Muted, modifier = Modifier.padding(top = 12.dp))
                 if (movie.contentType == "episode") {
