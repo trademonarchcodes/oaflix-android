@@ -58,7 +58,7 @@ class UpdateManager(
                 }
                 val tag = release["version"]?.toString()?.removePrefix("v")
                     ?: error("The update manifest has no version.")
-                if (!tag.matches(Regex("[0-9]+(\\\\.[0-9]+){1,3}"))) error("The update manifest version is invalid.")
+                if (!tag.matches(Regex("""[0-9]+(\.[0-9]+){1,3}"""))) error("The update manifest version is invalid.")
                 val url = release["apkUrl"]?.toString()
                     ?: error("The update manifest has no APK download link.")
                 val parsed = Uri.parse(url)
