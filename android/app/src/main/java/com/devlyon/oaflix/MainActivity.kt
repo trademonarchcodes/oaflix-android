@@ -174,6 +174,9 @@ class MainActivity : ComponentActivity() {
             var selected by remember { mutableStateOf<Movie?>(null) }
             var playingTrailer by remember { mutableStateOf(false) }
             var resolvedPlaybackUrl by remember { mutableStateOf<String?>(null) }
+            var resolvedSubtitleUrl by remember { mutableStateOf<String?>(null) }
+            var resolvedSubtitleLabel by remember { mutableStateOf("Subtitles") }
+            var resolvedSubtitleLanguage by remember { mutableStateOf("en") }
             var query by remember { mutableStateOf("") }
             var selectedTab by remember { mutableStateOf("Home") }
             var showSignOutDialog by remember { mutableStateOf(false) }
