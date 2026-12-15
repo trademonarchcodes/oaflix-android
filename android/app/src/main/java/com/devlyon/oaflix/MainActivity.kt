@@ -518,6 +518,9 @@ class MainActivity : ComponentActivity() {
                             playingTrailer = false
                         }
                     }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        if (playingIntro) playingIntro = false
+                    }
                 }
                 player?.addListener(listener)
                 onDispose { player?.removeListener(listener) }
