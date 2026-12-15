@@ -1398,6 +1398,8 @@ private fun FullscreenPlayerScreen(
     var showVolume by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf("") }
     var controlsVisible by remember { mutableStateOf(true) }
+    var isPlaying by remember(player) { mutableStateOf(player?.isPlaying == true) }
+    var duration by remember(player) { mutableLongStateOf(player?.duration?.coerceAtLeast(0L) ?: 0L) }
     val gestureContext = LocalContext.current
     val latestPlayer by rememberUpdatedState(player)
     val latestBrightness by rememberUpdatedState(brightness)
@@ -1410,8 +1412,13 @@ private fun FullscreenPlayerScreen(
     val gestureDetector = remember(gestureContext) {
         GestureDetector(gestureContext, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (!latestLocked) controlsVisible = !controlsVisible
+                return true
+            }
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 if (latestLocked) return true
+                controlsVisible = true
                 val p = latestPlayer ?: return true
                 if (e.x < gestureViewWidth / 2f) {
                     p.seekTo((p.currentPosition - 5_000L).coerceAtLeast(0L)); seekFeedback = "−5 SECONDS"
@@ -1433,7 +1440,20 @@ private fun FullscreenPlayerScreen(
             }
         })
     }
-    LaunchedEffect(player) { while (true) { position = player?.currentPosition ?: 0L; delay(350) } }
+    LaunchedEffect(player) {
+        while (true) {
+            position = player?.currentPosition ?: 0L
+            duration = player?.duration?.takeIf { it > 0L } ?: 0L
+            isPlaying = player?.isPlaying == true
+            delay(250)
+        }
+    }
+    LaunchedEffect(isPlaying, controlsVisible) {
+        if (isPlaying && controlsVisible && !locked) {
+            delay(4_000)
+            controlsVisible = false
+        }
+    }
     LaunchedEffect(showBrightness, brightness) { if (showBrightness) { delay(1400); showBrightness = false } }
     LaunchedEffect(showVolume, volume) { if (showVolume) { delay(1400); showVolume = false } }
     LaunchedEffect(seekFeedback) { if (seekFeedback.isNotBlank()) { delay(850); seekFeedback = "" } }
@@ -1455,13 +1475,13 @@ private fun FullscreenPlayerScreen(
             }
             requestFocus()
             setOnTouchListener { _, event ->
-                if (latestLocked) true else { gestureDetector.onTouchEvent(event); false }
+                if (latestLocked) true else gestureDetector.onTouchEvent(event)
             }
         } }, modifier = Modifier.fillMaxSize(), update = { view ->
             view.useController = !locked
             if (locked) view.hideController()
             view.post { gestureViewWidth = view.width; gestureViewHeight = view.height }
-            view.setOnTouchListener { _, event -> if (latestLocked) true else { gestureDetector.onTouchEvent(event); false } }
+            view.setOnTouchListener { _, event -> if (latestLocked) true else gestureDetector.onTouchEvent(event) }
         })
         if (!locked) {
             if (showBrightness) {
@@ -1470,7 +1490,7 @@ private fun FullscreenPlayerScreen(
                     Box(Modifier.width(5.dp).height(150.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF555555)), contentAlignment = Alignment.BottomCenter) {
                         Box(Modifier.fillMaxWidth().fillMaxHeight(((brightness - 0.1f) / 0.9f).coerceIn(0f,1f)).background(Accent))
                     }
-                    Text("\${(brightness * 100).toInt()}%", color = Color.White, fontSize = 10.sp)
+                    Text("${(brightness * 100).toInt()}%", color = Color.White, fontSize = 10.sp)
                 }
             }
             if (showVolume) {
@@ -1479,7 +1499,7 @@ private fun FullscreenPlayerScreen(
                     Box(Modifier.width(5.dp).height(150.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF555555)), contentAlignment = Alignment.BottomCenter) {
                         Box(Modifier.fillMaxWidth().fillMaxHeight(volume.coerceIn(0f,1f)).background(Accent))
                     }
-                    Text("\${(volume * 100).toInt()}%", color = Color.White, fontSize = 10.sp)
+                    Text("${(volume * 100).toInt()}%", color = Color.White, fontSize = 10.sp)
                 }
             }
             if (seekFeedback.isNotBlank()) Text(seekFeedback, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black,
@@ -1495,8 +1515,8 @@ private fun FullscreenPlayerScreen(
                 Column(Modifier.weight(1f)) {
                     Text(movie.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     val subtitle = when (movie.contentType) {
-                        "episode" -> "S\${movie.seasonNumber ?: 1} • EP \${movie.episodeNumber ?: 1}"
-                        "movie_part" -> "PART \${movie.partNumber ?: 1}"
+                        "episode" -> "S${movie.seasonNumber ?: 1} • EP ${movie.episodeNumber ?: 1}"
+                        "movie_part" -> "PART ${movie.partNumber ?: 1}"
                         else -> movie.contentType.replaceFirstChar { it.uppercase() }
                     }
                     Text(subtitle, color = Color(0xFFCCCCCC), fontSize = 9.sp)
@@ -1505,11 +1525,29 @@ private fun FullscreenPlayerScreen(
             }
             if (showSkipIntro) Button(onClick = { onSkipIntro(introEnd) }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 78.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("SKIP INTRO  ›", fontWeight = FontWeight.Black) }
             Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))).padding(horizontal = 10.dp, vertical = 7.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (isPlaying) "Ⅱ" else "▶", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black,
+                        modifier = Modifier.clickable {
+                            player?.let { p -> if (p.isPlaying) p.pause() else p.play() }
+                            controlsVisible = true
+                        }.padding(horizontal = 12.dp, vertical = 7.dp))
+                    Slider(
+                        value = if (duration > 0L) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f,
+                        onValueChange = { fraction ->
+                            if (duration > 0L) player?.seekTo((fraction * duration).toLong())
+                            controlsVisible = true
+                        },
+                        modifier = Modifier.weight(1f).height(30.dp),
+                        colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Color.White.copy(alpha = 0.35f))
+                    )
+                    Text("${formatPlayerTime(position)} / ${formatPlayerTime(duration)}", color = Color.White, fontSize = 9.sp,
+                        modifier = Modifier.padding(start = 6.dp))
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box { Text("QUALITY", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { qualityOpen = true }.padding(6.dp)); DropdownMenu(expanded = qualityOpen, onDismissRequest = { qualityOpen = false }) { listOf("Auto", "Data Saver", "Standard", "High").forEach { item -> DropdownMenuItem(text = { Text(item) }, onClick = { onQuality(item); qualityOpen = false }) } } }
                     Box { Text("SUBS", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { subtitlesOpen = true }.padding(6.dp)); DropdownMenu(expanded = subtitlesOpen, onDismissRequest = { subtitlesOpen = false }) { DropdownMenuItem(text = { Text("Auto") }, onClick = { onSubtitle("auto"); subtitlesOpen = false }); DropdownMenuItem(text = { Text("Off") }, onClick = { onSubtitle("off"); subtitlesOpen = false }); subtitles.forEach { track -> DropdownMenuItem(text = { Text(track.label) }, onClick = { onSubtitle(track.path); subtitlesOpen = false }) } } }
                     Box { Text("AUDIO", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { audioOpen = true }.padding(6.dp)); DropdownMenu(expanded = audioOpen, onDismissRequest = { audioOpen = false }) { DropdownMenuItem(text = { Text("Original") }, onClick = { onAudio(null); audioOpen = false }); audioTracks.forEach { track -> DropdownMenuItem(text = { Text(track.label) }, onClick = { onAudio(track.path); audioOpen = false }) } } }
-                    Box { Text("\${playbackSpeed}x", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { speedOpen = true }.padding(6.dp)); DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) { listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed -> DropdownMenuItem(text = { Text("\${speed}x") }, onClick = { onSpeed(speed); speedOpen = false }) } } }
+                    Box { Text("${playbackSpeed}x", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { speedOpen = true }.padding(6.dp)); DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) { listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed -> DropdownMenuItem(text = { Text("${speed}x") }, onClick = { onSpeed(speed); speedOpen = false }) } } }
                     Spacer(Modifier.weight(1f))
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = autoPlayNext, onCheckedChange = onAutoPlayNext, colors = CheckboxDefaults.colors(checkedColor = Accent)); Text("AUTO NEXT", color = Color.White, fontSize = 9.sp) }
                     if (hasNext) Text(if (nextLabel.isBlank()) "NEXT ›" else "\$nextLabel  ›", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.clickable(onClick = onNext).padding(6.dp))
@@ -1519,6 +1557,16 @@ private fun FullscreenPlayerScreen(
         if (locked) Text("UNLOCK", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black,
             modifier = Modifier.align(Alignment.TopStart).padding(14.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xCC000000)).clickable(onClick = onLock).padding(10.dp))
     }
+}
+
+private fun formatPlayerTime(milliseconds: Long): String {
+    if (milliseconds <= 0L) return "00:00"
+    val totalSeconds = milliseconds / 1000L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) "%d:%02d:%02d".format(hours, minutes, seconds)
+    else "%02d:%02d".format(minutes, seconds)
 }
 
 @Composable
