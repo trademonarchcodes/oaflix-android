@@ -1255,7 +1255,9 @@ private fun HomeScreen(
     onResume: (Movie) -> Unit, onToggleLike: (Movie) -> Unit, onDiscover: () -> Unit
 ) {
     val homepageTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.isAvailable }
-    val hero = homepageTitles.firstOrNull { it.featured } ?: homepageTitles.firstOrNull { it.contentType == "movie" }
+    val hero = homepageTitles.firstOrNull { it.featured }
+        ?: homepageTitles.firstOrNull { it.contentType == "movie" }
+        ?: homepageTitles.firstOrNull { it.contentType == "series" }
     val cinematicTransition = rememberInfiniteTransition(label = "hero-cinematic-zoom")
     val heroZoom by cinematicTransition.animateFloat(
         initialValue = 1.035f, targetValue = 1.17f,
