@@ -551,7 +551,7 @@ class OaflixApi(context: Context) {
             parent["id"]?.toString()?.let { it to parent }
         }.toMap()
         val introType = object : TypeToken<List<Map<String, Any?>>>() {}.type
-        val introJson = execute(request("/rest/v1/video_intros?select=id,intro_kind,storage_path,is_default&is_active=eq.true", token).get().build())
+        val introJson = execute(request("/rest/v1/video_intros?select=id,intro_kind,storage_path,is_default,created_at&is_active=eq.true&order=created_at.desc", token).get().build())
         val introRows: List<Map<String, Any?>> = gson.fromJson(introJson, introType)
         val introsById = introRows.mapNotNull { item -> item["id"]?.toString()?.let { it to item } }.toMap()
         val defaultBrandIntro = introRows.firstOrNull { it["is_default"] == true && it["intro_kind"] == "brand" }
