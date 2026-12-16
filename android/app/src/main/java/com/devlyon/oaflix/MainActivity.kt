@@ -445,7 +445,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(selected?.id, playingTrailer, playingBrandIntro, playingIntro, playerQuality, subtitleSelection, audioSelection) {
+            LaunchedEffect(selected?.id, playingTrailer, playingBrandIntro, playingIntro, playerQuality, subtitleSelection, audioSelection, isPlayerOpen) {
                 resolvedPlaybackUrl = null
                 resolvedSubtitleUrl = null
                 val movie = selected ?: return@LaunchedEffect
@@ -481,9 +481,12 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     } catch (e: Exception) {
-                        featureMessage = e.message ?: "Could not prepare this video. Please try again."
-                        if (playingBrandIntro) { playingBrandIntro = false; playingIntro = movie.introVideoPath?.isNotBlank() == true }
-                        else if (playingIntro) playingIntro = false
+                        featureMessage = if (playingBrandIntro) {
+                            "The OAFLIX opening could not be loaded. Check your connection and tap Play to try again."
+                        } else {
+                            "Could not prepare this video. Please try again."
+                        }
+                        if (playingIntro) playingIntro = false
                     }
                 }
             }
@@ -721,12 +724,13 @@ class MainActivity : ComponentActivity() {
                     }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                         if (playingBrandIntro) {
-                            playingBrandIntro = false
-                            playingIntro = selected?.introVideoPath?.isNotBlank() == true
+                            // Never bypass the mandatory platform opening. Leave it selected so Play retries it.
+                            featureMessage = "The OAFLIX opening could not be played. Check your connection and tap Play to retry."
+                            isPlayerOpen = false
                         } else if (playingIntro) {
                             playingIntro = false
                         } else {
-                            featureMessage = "Playback could not continue: ${error.message ?: "network or video format issue"}. Tap Resume to retry."
+                            featureMessage = "Playback could not continue. Check your connection and tap Resume to retry."
                             isPlayerOpen = false
                         }
                     }
