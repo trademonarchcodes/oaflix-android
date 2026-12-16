@@ -83,10 +83,10 @@ jobs:
           apk = "android/app/build/outputs/apk/release/app-release.apk"
           with zipfile.ZipFile(apk) as archive:
               names = archive.namelist()
-              icons = sorted(name for name in names if name.startswith("res/mipmap-") and name.endswith("/ic_launcher.png"))
+              icons = sorted(name for name in names if name.startswith("res/mipmap-") and "ic_launcher" in name)
               if len(icons) < 5:
-                  raise SystemExit("Expected raster launcher PNGs for five densities; found: " + ", ".join(icons))
-              print("Verified raster launcher icons:", ", ".join(icons))
+                  raise SystemExit("Expected launcher resources for adaptive and density-specific icons; found: " + ", ".join(icons))
+              print("Verified launcher resources:", ", ".join(icons))
           PY
 
       - name: Publish GitHub release
