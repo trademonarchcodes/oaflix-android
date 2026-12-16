@@ -305,6 +305,29 @@ class OaflixApi(context: Context) {
         return rows.mapNotNull { it["movie_id"]?.toString() }.toSet()
     }
 
+    fun reminderMovieIds(): Set<String> {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val path = "/rest/v1/movie_reminders?select=movie_id&user_id=eq.$userId"
+        val rows: List<Map<String, Any?>> = gson.fromJson(execute(request(path, token).get().build()),
+            object : TypeToken<List<Map<String, Any?>>>() {}.type)
+        return rows.mapNotNull { it["movie_id"]?.toString() }.toSet()
+    }
+
+    fun setMovieReminder(movieId: String, enabled: Boolean) {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        if (enabled) {
+            val body = gson.toJson(mapOf("movie_id" to movieId, "user_id" to userId))
+                .toRequestBody("application/json".toMediaType())
+            execute(request("/rest/v1/movie_reminders?on_conflict=movie_id,user_id", token).post(body)
+                .header("Prefer", "resolution=ignore-duplicates,return=minimal").build())
+        } else {
+            execute(request("/rest/v1/movie_reminders?movie_id=eq.$movieId&user_id=eq.$userId", token)
+                .delete().header("Prefer", "return=minimal").build())
+        }
+    }
+
     fun recordMovieView(movieId: String) {
         val token = validAccessToken()
         val userId = currentUserId(token)
@@ -640,7 +663,8 @@ class OaflixApi(context: Context) {
                 episodeNumber = (row["episode_number"] as? Number)?.toInt(),
                 partNumber = (row["part_number"] as? Number)?.toInt(),
                 episodeTitle = row["episode_title"]?.toString(),
-                isAvailable = !isEmbargoed
+                isAvailable = !isEmbargoed,
+                releaseDate = releaseDate
             )
         }
     }
