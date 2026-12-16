@@ -2021,7 +2021,55 @@ private fun FullscreenPlayerScreen(
     var seekFeedback by remember { mutableStateOf("") }
     var controlsVisible by remember { mutableStateOf(true) }
     var isPlaying by remember(player) { mutableStateOf(player?.isPlaying == true) }
-    var duration by remember(player) { mutableLongStateOf(player?.duration?.coerceAtLeast(0L) ?: 0L) }
+    fun playlistDuration(active: ExoPlayer?): Long {
+        if (active == null) return 0L
+        val timeline = active.currentTimeline
+        if (timeline.isEmpty) return active.duration.takeIf { it > 0L } ?: 0L
+        val window = androidx.media3.common.Timeline.Window()
+        var total = 0L
+        for (index in 0 until timeline.windowCount) {
+            val itemDuration = timeline.getWindow(index, window).durationMs
+            if (itemDuration == androidx.media3.common.C.TIME_UNSET || itemDuration <= 0L) return 0L
+            total += itemDuration
+        }
+        return total
+    }
+    fun playlistPosition(active: ExoPlayer?): Long {
+        if (active == null) return 0L
+        val timeline = active.currentTimeline
+        if (timeline.isEmpty) return active.currentPosition.coerceAtLeast(0L)
+        val window = androidx.media3.common.Timeline.Window()
+        var elapsed = 0L
+        for (index in 0 until active.currentMediaItemIndex.coerceAtMost(timeline.windowCount - 1)) {
+            val itemDuration = timeline.getWindow(index, window).durationMs
+            if (itemDuration == androidx.media3.common.C.TIME_UNSET || itemDuration <= 0L) return active.currentPosition.coerceAtLeast(0L)
+            elapsed += itemDuration
+        }
+        return elapsed + active.currentPosition.coerceAtLeast(0L)
+    }
+    fun seekPlaylistTo(active: ExoPlayer?, requestedPosition: Long) {
+        if (active == null) return
+        val timeline = active.currentTimeline
+        if (timeline.isEmpty) {
+            active.seekTo(requestedPosition.coerceAtLeast(0L))
+            return
+        }
+        val window = androidx.media3.common.Timeline.Window()
+        var remaining = requestedPosition.coerceAtLeast(0L)
+        for (index in 0 until timeline.windowCount) {
+            val itemDuration = timeline.getWindow(index, window).durationMs
+            if (itemDuration == androidx.media3.common.C.TIME_UNSET || itemDuration <= 0L) {
+                active.seekTo(index, remaining)
+                return
+            }
+            if (remaining < itemDuration || index == timeline.windowCount - 1) {
+                active.seekTo(index, remaining.coerceAtMost(itemDuration))
+                return
+            }
+            remaining -= itemDuration
+        }
+    }
+    var duration by remember(player) { mutableLongStateOf(playlistDuration(player)) }
     var nextCountdownSeconds by remember(movie.id) { mutableIntStateOf(-1) }
     val latestOnNext by rememberUpdatedState(onNext)
     val gestureContext = LocalContext.current
@@ -2045,9 +2093,9 @@ private fun FullscreenPlayerScreen(
                 controlsVisible = true
                 val p = latestPlayer ?: return true
                 if (e.x < gestureViewWidth / 2f) {
-                    p.seekTo((p.currentPosition - 5_000L).coerceAtLeast(0L)); seekFeedback = "−5 SECONDS"
+                    seekPlaylistTo(p, (playlistPosition(p) - 5_000L).coerceAtLeast(0L)); seekFeedback = "−5 SECONDS"
                 } else {
-                    p.seekTo((p.currentPosition + 5_000L).coerceAtMost(p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE)); seekFeedback = "+5 SECONDS"
+                    seekPlaylistTo(p, (playlistPosition(p) + 5_000L).coerceAtMost(playlistDuration(p).takeIf { it > 0L } ?: Long.MAX_VALUE)); seekFeedback = "+5 SECONDS"
                 }
                 return true
             }
@@ -2066,8 +2114,8 @@ private fun FullscreenPlayerScreen(
     }
     LaunchedEffect(player) {
         while (true) {
-            position = player?.currentPosition ?: 0L
-            duration = player?.duration?.takeIf { it > 0L } ?: 0L
+            position = playlistPosition(player)
+            duration = playlistDuration(player)
             isPlaying = player?.isPlaying == true
             delay(250)
         }
@@ -2194,7 +2242,7 @@ private fun FullscreenPlayerScreen(
                     Slider(
                         value = if (duration > 0L) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f,
                         onValueChange = { fraction ->
-                            if (duration > 0L) player?.seekTo((fraction * duration).toLong())
+                            if (duration > 0L) seekPlaylistTo(player, (fraction * duration).toLong())
                             controlsVisible = true
                         },
                         modifier = Modifier.weight(1f).height(30.dp),
