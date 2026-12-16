@@ -166,9 +166,9 @@ class MainActivity : ComponentActivity() {
         pendingAppUpdateOpen = intent.getBooleanExtra("open_app_updates", false)
     }
 
-    private fun showAppUpdateSystemNotification(version: String) {
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
+    private fun showAppUpdateSystemNotification(version: String): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return false
         val intent = android.content.Intent(this, MainActivity::class.java).apply {
             flags = android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("open_app_updates", true)
@@ -180,7 +180,7 @@ class MainActivity : ComponentActivity() {
             .setContentText("A new official version is ready. Tap to review and update OAFLIX.")
             .setStyle(NotificationCompat.BigTextStyle().bigText("A new official version is ready. Open App Updates in OAFLIX to download it."))
             .setContentIntent(pending).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_DEFAULT).build()
-        runCatching { NotificationManagerCompat.from(this).notify(80340, notification) }
+        return runCatching { NotificationManagerCompat.from(this).notify(80340, notification); true }.getOrDefault(false)
     }
 
     private fun showReleaseSystemNotification(item: ViewerNotification) {
@@ -433,8 +433,9 @@ class MainActivity : ComponentActivity() {
                         }
                         val updatePrefs = getSharedPreferences("oaflix_app_update_alerts", MODE_PRIVATE)
                         if (updatePrefs.getString("last_notified_version", "") != version) {
-                            showAppUpdateSystemNotification(version)
-                            updatePrefs.edit().putString("last_notified_version", version).apply()
+                            if (showAppUpdateSystemNotification(version)) {
+                                updatePrefs.edit().putString("last_notified_version", version).apply()
+                            }
                         }
                     }
                 }
