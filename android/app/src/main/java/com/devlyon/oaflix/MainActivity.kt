@@ -987,7 +987,7 @@ class MainActivity : ComponentActivity() {
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                     when (selectedTab) {
                                         "Home" -> HomeScreen(
-                                            movies, movies.filter { it.id in watchPositions.keys }, watchPositions,
+                                            movies, watchPositions.keys.mapNotNull { id -> movies.firstOrNull { it.id == id && it.isAvailable } }.filter { (watchPositions[it.id] ?: 0L) > 0L }, watchPositions,
                                             movies.filter { it.id in likedIds }, reminderIds, busy, error, { selected = it }, { movie ->
                                                 selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = ""
                                             }, { movie ->
@@ -1224,7 +1224,7 @@ class MainActivity : ComponentActivity() {
                                         "Notification Preferences" -> NotificationSettingsScreen { category, enabled ->
                                             lifecycleScope.launch(Dispatchers.IO) { runCatching { api.setPushPreference(category, enabled) } }
                                         }
-                                        else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, reminderIds, busy, error, { selected = it }, { movie -> selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = "" }, { movie ->
+                                        else -> HomeScreen(movies, watchPositions.keys.mapNotNull { id -> movies.firstOrNull { it.id == id && it.isAvailable } }.filter { (watchPositions[it.id] ?: 0L) > 0L }, watchPositions, movies.filter { it.id in likedIds }, reminderIds, busy, error, { selected = it }, { movie -> selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = "" }, { movie ->
                                             val next = movie.id !in likedIds
                                             lifecycleScope.launch {
                                                 try {
@@ -1604,6 +1604,10 @@ private fun HomeScreen(
                 }
             }
         }
+        if (continueWatching.isNotEmpty()) {
+            item { HomeSectionHeading("Resume Watching") }
+            item { ContinueWatchingRail(continueWatching, positions, onMovie, onResume) }
+        }
         if (shortClips.isNotEmpty()) {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 19.dp, end = 19.dp, top = 22.dp, bottom = 10.dp),
@@ -1613,10 +1617,6 @@ private fun HomeScreen(
                 }
             }
             item { MovieRail(shortClips.take(10), onMovie) }
-        }
-        if (continueWatching.isNotEmpty()) {
-            item { HomeSectionHeading("Continue Watching") }
-            item { ContinueWatchingRail(continueWatching, positions, onMovie, onResume) }
         }
         val animationTitles = movies.filter { it.contentType == "animation" && it.isAvailable }
         if (animationTitles.isNotEmpty()) {
