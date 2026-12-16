@@ -252,6 +252,27 @@ class MainActivity : ComponentActivity() {
                 if (index >= 0 && !viewerNotifications[index].read) {
                     viewerNotifications[index] = viewerNotifications[index].copy(read = true)
                     persistViewerNotifications()
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        runCatching { api.markReleaseNotificationRead(id) }
+                    }
+                }
+            }
+            LaunchedEffect(signedIn) {
+                if (!signedIn) return@LaunchedEffect
+                while (true) {
+                    runCatching {
+                        withContext(Dispatchers.IO) { api.releaseNotifications() }
+                    }.onSuccess { incoming ->
+                        incoming.forEach { remote ->
+                            val index = viewerNotifications.indexOfFirst { it.id == remote.id }
+                            if (index < 0) viewerNotifications.add(0, remote)
+                            else if (remote.read && !viewerNotifications[index].read) {
+                                viewerNotifications[index] = viewerNotifications[index].copy(read = true)
+                            }
+                        }
+                        persistViewerNotifications()
+                    }
+                    delay(60_000L)
                 }
             }
             val updater = remember { UpdateManager(this@MainActivity) { message, state ->
