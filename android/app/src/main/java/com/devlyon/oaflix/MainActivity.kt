@@ -2163,8 +2163,8 @@ private fun FullscreenPlayerScreen(
             setOnKeyListener { _, keyCode, event ->
                 if (locked) true else if (event.action != KeyEvent.ACTION_DOWN) false else when (keyCode) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { player?.let { if (it.isPlaying) it.pause() else it.play() }; true }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { player?.seekTo(((player?.currentPosition ?: 0L) - 10_000L).coerceAtLeast(0L)); true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { player?.seekTo((player?.currentPosition ?: 0L) + 10_000L); true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { seekPlaylistTo(player, (playlistPosition(player) - 10_000L).coerceAtLeast(0L)); true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { seekPlaylistTo(player, (playlistPosition(player) + 10_000L).coerceAtMost(playlistDuration(player).takeIf { it > 0L } ?: Long.MAX_VALUE)); true }
                     else -> false
                 }
             }
