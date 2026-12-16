@@ -506,10 +506,11 @@ class MainActivity : ComponentActivity() {
                 try {
                     val urls = withContext(Dispatchers.IO) {
                         val feature = if (playingTrailer) {
-                            featurePath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) }
+                            featurePath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } ?: movie.trailer
                         } else {
                             offlineUris[movie.id]?.toString()
                                 ?: featurePath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) }
+                                ?: movie.video
                         }
                         val brand = if (!playingTrailer) movie.brandIntroVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
                         val creator = if (!playingTrailer) movie.introVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
