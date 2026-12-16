@@ -1144,7 +1144,7 @@ private fun HomeScreen(
     likedMovies: List<Movie>, busy: Boolean, error: String, onMovie: (Movie) -> Unit,
     onToggleLike: (Movie) -> Unit, onDiscover: () -> Unit
 ) {
-    val homepageTitles = movies.filter { it.contentType == "movie" || it.contentType == "series" }
+    val homepageTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.isAvailable }
     val hero = homepageTitles.firstOrNull { it.featured } ?: homepageTitles.firstOrNull()
     val cinematicTransition = rememberInfiniteTransition(label = "hero-cinematic-zoom")
     val heroZoom by cinematicTransition.animateFloat(
@@ -1456,6 +1456,12 @@ private fun MovieDetail(
         "series" -> "Series"; "episode" -> "Episode"; "documentary" -> "Documentary"
         "short_film" -> "Short film"; "movie_part" -> "Movie part"; else -> "Movie"
     }
+    var selectedSeason by remember(movie.id) {
+        mutableIntStateOf(seriesEpisodes.firstOrNull()?.seasonNumber ?: 1)
+    }
+    var seasonMenuExpanded by remember(movie.id) { mutableStateOf(false) }
+    val availableSeasons = seriesEpisodes.map { it.seasonNumber ?: 1 }.distinct().sorted()
+    val visibleSeasonEpisodes = seriesEpisodes.filter { (it.seasonNumber ?: 1) == selectedSeason }
     val metadata = listOfNotNull(
         typeLabel,
         if (movie.contentType == "episode") "S${movie.seasonNumber ?: 1} · E${movie.episodeNumber ?: 1}"
@@ -1547,11 +1553,28 @@ private fun MovieDetail(
                 }
                 if (movie.contentType == "series") {
                     Text("EPISODES", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 20.dp))
-                    if (seriesEpisodes.isEmpty()) Text("Episodes will appear here as they are published.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                    seriesEpisodes.forEach { episode ->
-                        Text("S${episode.seasonNumber ?: 1} · E${episode.episodeNumber ?: 1}   ${episode.episodeTitle?.takeIf { it.isNotBlank() } ?: episode.title}   ›",
-                            color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.fillMaxWidth().clickable { onOpenContent(episode) }.padding(vertical = 12.dp))
+                    if (seriesEpisodes.isEmpty()) {
+                        Text("Episodes will appear here as they are published.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                    } else {
+                        Box {
+                            OutlinedButton(onClick = { seasonMenuExpanded = true }, modifier = Modifier.padding(top = 8.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = White)) {
+                                Text("SEASON $selectedSeason  ▾", fontWeight = FontWeight.Bold)
+                            }
+                            DropdownMenu(expanded = seasonMenuExpanded, onDismissRequest = { seasonMenuExpanded = false }) {
+                                availableSeasons.forEach { seasonNumber ->
+                                    DropdownMenuItem(text = { Text("Season $seasonNumber") }, onClick = {
+                                        selectedSeason = seasonNumber
+                                        seasonMenuExpanded = false
+                                    })
+                                }
+                            }
+                        }
+                        visibleSeasonEpisodes.forEach { episode ->
+                            Text("S${episode.seasonNumber ?: 1} · E${episode.episodeNumber ?: 1}   ${episode.episodeTitle?.takeIf { it.isNotBlank() } ?: episode.title}   ›",
+                                color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.fillMaxWidth().clickable { onOpenContent(episode) }.padding(vertical = 12.dp))
+                        }
                     }
                 }
                 if (movie.contentType == "episode" || movie.contentType == "movie_part") {
