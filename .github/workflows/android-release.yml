@@ -98,8 +98,8 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ github.event.inputs.version_name || '1.3.36' }}
-          name: OAFLIX v${{ github.event.inputs.version_name || '1.3.36' }}
+          tag_name: v${{ github.event.inputs.version_name || '1.3.37' }}
+          name: OAFLIX v${{ github.event.inputs.version_name || '1.3.37' }}
           generate_release_notes: true
           files: android/app/build/outputs/apk/release/app-release.apk
         env:
@@ -107,7 +107,7 @@ jobs:
 
       - name: Publish latest update manifest
         env:
-          RELEASE_VERSION: ${{ github.event.inputs.version_name || '1.3.36' }}
+          RELEASE_VERSION: ${{ github.event.inputs.version_name || '1.3.37' }}
         run: |
           cat > update.json <<EOF
           {
