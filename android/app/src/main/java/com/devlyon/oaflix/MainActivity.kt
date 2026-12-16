@@ -896,7 +896,18 @@ class MainActivity : ComponentActivity() {
                             onBack = { closePlayerAndSave() },
                             onNext = { nextPlayableContent?.let { selected = it; playingTrailer = false } },
                             isPlayingIntro = playingIntro,
-                            onSkipIntro = { end -> if (end < 0) playingIntro = false else player?.seekTo(end * 1000L) }
+                            onSkipIntro = { end ->
+                                player?.let { active ->
+                                    if (end < 0) {
+                                        val featureIndex = (0 until active.mediaItemCount).firstOrNull {
+                                            active.getMediaItemAt(it).mediaId == "oaflix-feature"
+                                        }
+                                        if (featureIndex != null) active.seekTo(featureIndex, 0L)
+                                    } else {
+                                        active.seekTo(active.currentMediaItemIndex, end * 1000L)
+                                    }
+                                }
+                            }
                         )
                     } else if (selected != null) {
                         val selectedMovie = selected!!
@@ -2153,7 +2164,8 @@ private fun FullscreenPlayerScreen(
     LaunchedEffect(seekFeedback) { if (seekFeedback.isNotBlank()) { delay(850); seekFeedback = "" } }
     val introStart = (movie.introStartSeconds ?: -1).coerceAtLeast(0) * 1000L
     val introEnd = (movie.introEndSeconds ?: -1).coerceAtLeast(0)
-    val showSkipIntro = isPlayingIntro || (introEnd > 0 && position >= introStart && position < introEnd * 1000L)
+    val isFeatureItem = player?.currentMediaItem?.mediaId == "oaflix-feature"
+    val showSkipIntro = isPlayingIntro || (isFeatureItem && introEnd > 0 && player?.currentPosition?.let { it >= introStart && it < introEnd * 1000L } == true)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(factory = { context -> PlayerView(context).apply {
             this.player = player; useController = false; controllerAutoShow = false
