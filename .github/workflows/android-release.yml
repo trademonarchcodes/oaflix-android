@@ -62,7 +62,7 @@ jobs:
 
       - name: Generate raster launcher icon fallbacks
         run: |
-          python3 -m pip install --quiet pillow
+          python3 -m pip install --quiet cairosvg
           python3 scripts/generate_launcher_icons.py
 
       - name: Build signed release APK
