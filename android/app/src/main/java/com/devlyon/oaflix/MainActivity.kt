@@ -810,6 +810,8 @@ class MainActivity : ComponentActivity() {
                                         "Home" -> HomeScreen(
                                             movies, movies.filter { it.id in watchPositions.keys }, watchPositions,
                                             movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie ->
+                                                selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = ""
+                                            }, { movie ->
                                                 val next = movie.id !in likedIds
                                                 lifecycleScope.launch {
                                                     try {
@@ -1033,7 +1035,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         )
                                         "Notification Preferences" -> NotificationSettingsScreen()
-                                        else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie ->
+                                        else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie -> selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = "" }, { movie ->
                                             val next = movie.id !in likedIds
                                             lifecycleScope.launch {
                                                 try {
@@ -1232,7 +1234,7 @@ private fun Sidebar(selected: String, avatarUrl: String, onSelect: (String) -> U
 private fun HomeScreen(
     movies: List<Movie>, continueWatching: List<Movie>, positions: Map<String, Long>,
     likedMovies: List<Movie>, busy: Boolean, error: String, onMovie: (Movie) -> Unit,
-    onToggleLike: (Movie) -> Unit, onDiscover: () -> Unit
+    onResume: (Movie) -> Unit, onToggleLike: (Movie) -> Unit, onDiscover: () -> Unit
 ) {
     val homepageTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.isAvailable }
     val hero = homepageTitles.firstOrNull { it.featured } ?: homepageTitles.firstOrNull { it.contentType == "movie" }
@@ -1286,7 +1288,7 @@ private fun HomeScreen(
                             fontSize = 10.sp, maxLines = 2, modifier = Modifier.padding(top = 8.dp))
                         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                             Button(
-                                onClick = { onMovie(hero) }, modifier = Modifier.weight(1f).height(49.dp),
+                                onClick = { if ((positions[hero.id] ?: 0L) > 30_000L) onResume(hero) else onMovie(hero) }, modifier = Modifier.weight(1f).height(49.dp),
                                 shape = RoundedCornerShape(5.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Color.Black)
                             ) {
@@ -1347,7 +1349,7 @@ private fun HomeScreen(
         }
         if (continueWatching.isNotEmpty()) {
             item { HomeSectionHeading("Continue Watching") }
-            item { ContinueWatchingRail(continueWatching, positions, onMovie) }
+            item { ContinueWatchingRail(continueWatching, positions, onMovie, onResume) }
         }
         val recentlyAdded = homepageTitles.filter { it.id != hero?.id }.take(12)
         if (recentlyAdded.isNotEmpty()) {
@@ -1384,7 +1386,7 @@ private fun HomeSectionHeading(title: String) {
 }
 
 @Composable
-private fun ContinueWatchingRail(movies: List<Movie>, positions: Map<String, Long>, onMovie: (Movie) -> Unit) {
+private fun ContinueWatchingRail(movies: List<Movie>, positions: Map<String, Long>, onMovie: (Movie) -> Unit, onResume: (Movie) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
         items(movies) { movie ->
             val posterMotion = rememberInfiniteTransition(label = "continue-poster-motion")
@@ -1399,7 +1401,7 @@ private fun ContinueWatchingRail(movies: List<Movie>, positions: Map<String, Lon
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = posterZoom; scaleY = posterZoom })
                     Box(Modifier.align(Alignment.Center).size(48.dp).clip(RoundedCornerShape(50))
-                        .background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+                        .background(Color(0x99000000)).clickable { onResume(movie) }, contentAlignment = Alignment.Center) {
                         Text("▶", color = White, fontSize = 21.sp)
                     }
                     val duration = movie.runtimeMinutes?.toLong()?.times(60_000L) ?: 0L
@@ -1410,6 +1412,8 @@ private fun ContinueWatchingRail(movies: List<Movie>, positions: Map<String, Lon
                 }
                 Text(movie.title, color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, modifier = Modifier.padding(top = 7.dp))
+                Text("RESUME  →", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 5.dp).clickable { onResume(movie) })
             }
         }
     }
