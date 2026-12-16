@@ -509,7 +509,7 @@ class OaflixApi(context: Context) {
 
     fun movies(): List<Movie> {
         val token = validAccessToken()
-        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path,playback_sources,subtitle_tracks,audio_tracks,intro_start_seconds,intro_end_seconds,intro_id,content_type,parent_content_id,season_number,episode_number,part_number,episode_title&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
+        val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path,playback_sources,subtitle_tracks,audio_tracks,intro_start_seconds,intro_end_seconds,intro_id,content_type,parent_content_id,season_number,episode_number,part_number,episode_title,series_parent:movies!movies_parent_content_id_fkey(content_type,release_date,is_published,moderation_status)&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
         val json = execute(request(path, token).get().build())
         val type = object : TypeToken<List<Map<String, Any?>>>() {}.type
         val rows: List<Map<String, Any?>> = gson.fromJson(json, type)
@@ -542,10 +542,24 @@ class OaflixApi(context: Context) {
             val videoPath = row["video_path"]?.toString().orEmpty()
             val rawVideo = row["video_url"]?.toString().orEmpty()
             val releaseDate = row["release_date"]?.toString()
-            val isEmbargoed = releaseDate?.let {
+            val ownReleaseEmbargoed = releaseDate?.let {
                 runCatching { java.time.OffsetDateTime.parse(it).isAfter(java.time.OffsetDateTime.now()) }
                     .getOrDefault(false)
             } ?: false
+            val seriesParent = row["series_parent"] as? Map<*, *>
+            val parentReleaseDate = seriesParent?.get("release_date")?.toString()
+            val parentReleaseEmbargoed = parentReleaseDate?.let {
+                runCatching { java.time.OffsetDateTime.parse(it).isAfter(java.time.OffsetDateTime.now()) }
+                    .getOrDefault(false)
+            } ?: false
+            val episodeParentUnavailable = row["content_type"]?.toString() == "episode" && (
+                seriesParent == null ||
+                    seriesParent["content_type"]?.toString() != "series" ||
+                    seriesParent["is_published"] != true ||
+                    seriesParent["moderation_status"]?.toString() != "approved" ||
+                    parentReleaseEmbargoed
+                )
+            val isEmbargoed = ownReleaseEmbargoed || episodeParentUnavailable
             val trailerPath = row["trailer_path"]?.toString().orEmpty()
             val trailer = if (trailerPath.isNotBlank()) signedUrls[trailerPath] else null
             val chosenPublisherIntro = row["intro_id"]?.toString()?.let { introsById[it] }
