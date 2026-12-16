@@ -210,7 +210,53 @@ class OaflixApi(context: Context) {
         signOut()
     }
 
-    fun signOut() { prefs.edit().clear().apply() }
+    fun registerPushToken(fcmToken: String) {
+        if (fcmToken.isBlank()) return
+        val access = validAccessToken()
+        val userId = currentUserId(access)
+        val row = mapOf(
+            "user_id" to userId,
+            "app_id" to "viewer",
+            "fcm_token" to fcmToken,
+            "platform" to "android",
+            "updated_at" to java.time.Instant.now().toString()
+        )
+        val body = gson.toJson(row).toRequestBody("application/json".toMediaType())
+        execute(request("/rest/v1/push_device_tokens?on_conflict=app_id,fcm_token", access).post(body)
+            .header("Prefer", "resolution=merge-duplicates,return=minimal").build())
+        prefs.edit().putString("fcm_token", fcmToken).apply()
+    }
+
+    fun setPushPreference(category: String, enabled: Boolean) {
+        val access = validAccessToken()
+        val userId = currentUserId(access)
+        val body = gson.toJson(mapOf(
+            "user_id" to userId,
+            "app_id" to "viewer",
+            "category" to category,
+            "enabled" to enabled,
+            "updated_at" to java.time.Instant.now().toString()
+        )).toRequestBody("application/json".toMediaType())
+        execute(request("/rest/v1/push_notification_preferences?on_conflict=user_id,app_id,category", access).post(body)
+            .header("Prefer", "resolution=merge-duplicates,return=minimal").build())
+    }
+
+    private fun unregisterPushToken() {
+        val fcmToken = prefs.getString("fcm_token", null) ?: return
+        val access = prefs.getString("access_token", null) ?: return
+        runCatching {
+            val userId = currentUserId(access)
+            val encoded = java.net.URLEncoder.encode(fcmToken, "UTF-8")
+            execute(request("/rest/v1/push_device_tokens?app_id=eq.viewer&user_id=eq.$userId&fcm_token=eq.$encoded", access)
+                .delete().header("Prefer", "return=minimal").build())
+        }
+        prefs.edit().remove("fcm_token").apply()
+    }
+
+    fun signOut() {
+        unregisterPushToken()
+        prefs.edit().clear().apply()
+    }
 
     private fun validAccessToken(): String {
         val expiresAt = prefs.getLong("expires_at", 0L)
