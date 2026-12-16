@@ -11,6 +11,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class OaflixApi(context: Context) {
+    private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("oaflix_session", Context.MODE_PRIVATE)
     private val gson = Gson()
     private val client = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS).build()
@@ -214,17 +215,27 @@ class OaflixApi(context: Context) {
         if (fcmToken.isBlank()) return
         val access = validAccessToken()
         val userId = currentUserId(access)
-        val row = mapOf(
-            "user_id" to userId,
-            "app_id" to "viewer",
-            "fcm_token" to fcmToken,
-            "platform" to "android",
-            "updated_at" to java.time.Instant.now().toString()
-        )
-        val body = gson.toJson(row).toRequestBody("application/json".toMediaType())
-        execute(request("/rest/v1/push_device_tokens?on_conflict=app_id,fcm_token", access).post(body)
-            .header("Prefer", "resolution=merge-duplicates,return=minimal").build())
+        val registerBody = gson.toJson(mapOf("p_app_id" to "viewer", "p_fcm_token" to fcmToken))
+            .toRequestBody("application/json".toMediaType())
+        execute(request("/rest/v1/rpc/register_push_device_token", access).post(registerBody).build())
         prefs.edit().putString("fcm_token", fcmToken).apply()
+
+        val settings = appContext.getSharedPreferences("oaflix_viewer_settings", Context.MODE_PRIVATE)
+        listOf(
+            "new_releases" to settings.getBoolean("notify_releases", true),
+            "account" to settings.getBoolean("notify_account", true),
+            "downloads" to settings.getBoolean("notify_downloads", true)
+        ).forEach { (category, enabled) ->
+            val preferenceBody = gson.toJson(mapOf(
+                "user_id" to userId,
+                "app_id" to "viewer",
+                "category" to category,
+                "enabled" to enabled,
+                "updated_at" to java.time.Instant.now().toString()
+            )).toRequestBody("application/json".toMediaType())
+            execute(request("/rest/v1/push_notification_preferences?on_conflict=user_id,app_id,category", access).post(preferenceBody)
+                .header("Prefer", "resolution=merge-duplicates,return=minimal").build())
+        }
     }
 
     fun setPushPreference(category: String, enabled: Boolean) {
