@@ -280,8 +280,8 @@ class OaflixApi(context: Context) {
 
     fun signOut() {
         unregisterPushToken()
-        runCatching { com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken() }
         prefs.edit().clear().apply()
+        runCatching { com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken() }
     }
 
     private fun validAccessToken(): String {
