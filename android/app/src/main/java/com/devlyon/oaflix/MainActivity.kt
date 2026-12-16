@@ -158,6 +158,12 @@ class MainActivity : ComponentActivity() {
     private val api by lazy { OaflixApi(this) }
     private var pendingPushMovieId by mutableStateOf<String?>(null)
     private var pendingAppUpdateOpen by mutableStateOf(false)
+    private var persistActivePlaybackProgress: (() -> Unit)? = null
+
+    override fun onPause() {
+        persistActivePlaybackProgress?.invoke()
+        super.onPause()
+    }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
@@ -710,6 +716,17 @@ class MainActivity : ComponentActivity() {
                         else if (position > 0L) watchPositions + (movieId to position) else watchPositions
                     lifecycleScope.launch(Dispatchers.IO) {
                         runCatching { api.saveWatchProgress(movieId, position, duration) }
+                            .onSuccess {
+                                withContext(Dispatchers.Main) {
+                                    watchPositions = if (duration > 0L && position >= duration - 30_000L)
+                                        watchPositions - movieId else watchPositions + (movieId to position)
+                                }
+                            }
+                            .onFailure { failure ->
+                                withContext(Dispatchers.Main) {
+                                    featureMessage = "Couldn't save your viewing progress. It will retry while you watch. ${failure.message.orEmpty()}"
+                                }
+                            }
                     }
                 }
                 active?.pause()
@@ -729,12 +746,19 @@ class MainActivity : ComponentActivity() {
                     if (isPlayerOpen) player.play() else player.pause()
                     while (player != null && id == selected?.id && !playingTrailer && !playingBrandIntro && !playingIntro) {
                         delay(15_000)
-                        if (player.isPlaying) {
-                            val position = player.currentPosition
+                        if (player.isPlaying && player.currentMediaItem?.mediaId == "oaflix-feature") {
+                            val position = player.currentPosition.coerceAtLeast(0L)
                             val duration = player.duration.coerceAtLeast(0L)
-                            withContext(Dispatchers.IO) { runCatching { api.saveWatchProgress(id, position, duration) } }
-                            watchPositions = if (duration > 0 && position >= duration - 30_000L)
-                                watchPositions - id else watchPositions + (id to position)
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching { api.saveWatchProgress(id, position, duration) }
+                            }
+                            saved.onSuccess {
+                                watchPositions = if (duration > 0 && position >= duration - 30_000L)
+                                    watchPositions - id else watchPositions + (id to position)
+                                if (featureMessage.startsWith("Couldn't save your viewing progress")) featureMessage = ""
+                            }.onFailure { failure ->
+                                featureMessage = "Couldn't save your viewing progress. OAFLIX will retry. ${failure.message.orEmpty()}"
+                            }
                         }
                     }
                 }
@@ -747,16 +771,25 @@ class MainActivity : ComponentActivity() {
             DisposableEffect(player, selected?.id) {
                 val activeId = selected?.id
                 val activePlayer = player
-                onDispose {
-                    // Save progress only while the feature item is active, never for either opening or a trailer.
+                val saveSnapshot = {
                     val isFeaturePlayback = activePlayer?.currentMediaItem?.mediaId == "oaflix-feature"
-                    val position = if (isFeaturePlayback) activePlayer.currentPosition.coerceAtLeast(0L) else 0L
-                    val duration = if (isFeaturePlayback) activePlayer.duration.coerceAtLeast(0L) else 0L
+                    val position = if (isFeaturePlayback) activePlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L else 0L
+                    val duration = if (isFeaturePlayback) activePlayer?.duration?.coerceAtLeast(0L) ?: 0L else 0L
                     if (activeId != null && position > 0L) {
-                        lifecycleScope.launch {
-                            withContext(Dispatchers.IO) { runCatching { api.saveWatchProgress(activeId, position, duration) } }
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            runCatching { api.saveWatchProgress(activeId, position, duration) }
+                                .onFailure { failure ->
+                                    withContext(Dispatchers.Main) {
+                                        featureMessage = "Couldn't save your viewing progress. Please keep OAFLIX open briefly and try again. ${failure.message.orEmpty()}"
+                                    }
+                                }
                         }
                     }
+                }
+                persistActivePlaybackProgress = saveSnapshot
+                onDispose {
+                    if (persistActivePlaybackProgress === saveSnapshot) persistActivePlaybackProgress = null
+                    saveSnapshot()
                     activePlayer?.release()
                 }
             }
