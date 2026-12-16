@@ -7,17 +7,18 @@ on:
     paths:
       - ".github/workflows/android-release.yml"
       - "android/app/src/main/**"
+      - "scripts/generate_launcher_icons.py"
   workflow_dispatch:
     inputs:
       version_name:
         description: "Release version, for example 1.0.0"
         required: true
-        default: "1.3.27"
+        default: "1.3.28"
         type: string
       version_code:
         description: "Android version code (must increase for every release)"
         required: true
-        default: "40"
+        default: "41"
         type: string
 
 concurrency:
@@ -59,6 +60,11 @@ jobs:
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/oaflix-release.jks"
           test -s "$RUNNER_TEMP/oaflix-release.jks"
 
+      - name: Generate raster launcher icon fallbacks
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 scripts/generate_launcher_icons.py
+
       - name: Build signed release APK
         working-directory: android
         env:
@@ -66,9 +72,23 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          OAFLIX_VERSION_NAME: ${{ github.event.inputs.version_name || '1.3.27' }}
-          OAFLIX_VERSION_CODE: ${{ github.event.inputs.version_code || '40' }}
+          OAFLIX_VERSION_NAME: ${{ github.event.inputs.version_name || '1.3.28' }}
+          OAFLIX_VERSION_CODE: ${{ github.event.inputs.version_code || '41' }}
         run: gradle assembleRelease --no-daemon
+
+      - name: Verify APK contains readable launcher PNGs
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          apk = "android/app/build/outputs/apk/release/app-release.apk"
+          with zipfile.ZipFile(apk) as archive:
+              names = archive.namelist()
+              required = ["res/mipmap-mdpi-v4/ic_launcher.png", "res/mipmap-xxxhdpi-v4/ic_launcher.png"]
+              missing = [name for name in required if name not in names]
+              if missing:
+                  raise SystemExit("Missing raster launcher icon resources: " + ", ".join(missing))
+              print("Verified raster launcher icons:", ", ".join(required))
+          PY
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
