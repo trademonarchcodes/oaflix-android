@@ -39,7 +39,7 @@ class AppUpdateCheckWorker(context: Context, params: WorkerParameters) : Corouti
             val version = json["version"]?.toString()?.removePrefix("v") ?: return@withContext Result.retry()
             val url = json["apkUrl"]?.toString() ?: return@withContext Result.retry()
             val uri = Uri.parse(url)
-            if (!version.matches(Regex("""[0-9]+(\\.[0-9]+){1,3}""")) || uri.scheme != "https" || uri.host != "github.com" || !uri.path.orEmpty().contains("/releases/download/")) return@withContext Result.failure()
+            if (!version.matches(Regex("""[0-9]+(\.[0-9]+){1,3}""")) || uri.scheme != "https" || uri.host != "github.com" || !uri.path.orEmpty().contains("/releases/download/")) return@withContext Result.failure()
             if (compareVersions(version, BuildConfig.VERSION_NAME) > 0) {
                 val prefs = applicationContext.getSharedPreferences("oaflix_app_update_alerts", Context.MODE_PRIVATE)
                 if (prefs.getString("last_notified_version", "") != version) {
