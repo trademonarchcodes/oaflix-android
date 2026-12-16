@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - "android/**"
+      - "scripts/generate_launcher_icons.py"
       - ".github/workflows/android-build.yml"
   workflow_dispatch:
 permissions:
@@ -21,6 +22,17 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Generate launcher icons from the exact original OAFLIX logo
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 scripts/generate_launcher_icons.py
+      - name: Verify launcher resources
+        run: |
+          test -s android/app/src/main/res/drawable/oaflix_logo.png
+          grep -q '@drawable/oaflix_logo' android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            test -s "android/app/src/main/res/mipmap-$density/ic_launcher.png"
+          done
       - name: Build standalone APK
         working-directory: android
         run: gradle assembleDebug --no-daemon
