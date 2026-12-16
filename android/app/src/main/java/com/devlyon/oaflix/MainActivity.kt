@@ -137,7 +137,7 @@ data class Movie(
     val brandIntroVideoPath: String? = null, val introVideoPath: String? = null,
     val contentType: String = "movie", val parentContentId: String? = null,
     val seasonNumber: Int? = null, val episodeNumber: Int? = null,
-    val partNumber: Int? = null, val episodeTitle: String? = null, val isAvailable: Boolean = true
+    val partNumber: Int? = null, val episodeTitle: String? = null, val isAvailable: Boolean = true, val releaseDate: String? = null
 )
 
 data class PlaybackRendition(val label: String, val height: Int, val path: String, val default: Boolean = false)
@@ -246,6 +246,7 @@ class MainActivity : ComponentActivity() {
             var notice by remember { mutableStateOf("") }
             var movies by remember { mutableStateOf<List<Movie>>(emptyList()) }
             var likedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var reminderIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             var viewedIds by remember { mutableStateOf<List<String>>(emptyList()) }
             var watchPositions by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
             var watchProgressLoaded by remember { mutableStateOf(false) }
@@ -491,6 +492,10 @@ class MainActivity : ComponentActivity() {
                         launch {
                             runCatching { withContext(Dispatchers.IO) { api.likedMovieIds() } }
                                 .onSuccess { likedIds = it }
+                        }
+                        launch {
+                            runCatching { withContext(Dispatchers.IO) { api.reminderMovieIds() } }
+                                .onSuccess { reminderIds = it }
                         }
                         launch {
                             runCatching { withContext(Dispatchers.IO) { api.watchProgress() } }
@@ -874,7 +879,7 @@ class MainActivity : ComponentActivity() {
                                     when (selectedTab) {
                                         "Home" -> HomeScreen(
                                             movies, movies.filter { it.id in watchPositions.keys }, watchPositions,
-                                            movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie ->
+                                            movies.filter { it.id in likedIds }, reminderIds, busy, error, { selected = it }, { movie ->
                                                 selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = ""
                                             }, { movie ->
                                                 val next = movie.id !in likedIds
@@ -883,6 +888,15 @@ class MainActivity : ComponentActivity() {
                                                         withContext(Dispatchers.IO) { api.setMovieLiked(movie.id, next) }
                                                         likedIds = if (next) likedIds + movie.id else likedIds - movie.id
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not update My List." }
+                                                }
+                                            }, { movie ->
+                                                val next = movie.id !in reminderIds
+                                                lifecycleScope.launch {
+                                                    try {
+                                                        withContext(Dispatchers.IO) { api.setMovieReminder(movie.id, next) }
+                                                        reminderIds = if (next) reminderIds + movie.id else reminderIds - movie.id
+                                                        featureMessage = if (next) "Release reminder saved." else "Release reminder cancelled."
+                                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not update your reminder." }
                                                 }
                                             }, { selectedTab = "Discover" }, { selectedTab = "Shorts" }
                                         )
@@ -1311,12 +1325,13 @@ private fun Sidebar(selected: String, avatarUrl: String, onSelect: (String) -> U
 @Composable
 private fun HomeScreen(
     movies: List<Movie>, continueWatching: List<Movie>, positions: Map<String, Long>,
-    likedMovies: List<Movie>, busy: Boolean, error: String, onMovie: (Movie) -> Unit,
-    onResume: (Movie) -> Unit, onToggleLike: (Movie) -> Unit, onDiscover: () -> Unit, onShorts: () -> Unit
+    likedMovies: List<Movie>, reminderIds: Set<String>, busy: Boolean, error: String, onMovie: (Movie) -> Unit,
+    onResume: (Movie) -> Unit, onToggleLike: (Movie) -> Unit, onToggleReminder: (Movie) -> Unit, onDiscover: () -> Unit, onShorts: () -> Unit
 ) {
     val shortClips = movies.filter { it.contentType == "short_clip" && it.isAvailable }
     val homepageTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.isAvailable }
-    val featuredTitles = homepageTitles.filter { it.featured }
+    // Catalogue API filters out anything not published and admin-approved.
+    val featuredTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.featured }
     val featuredIds = featuredTitles.map { it.id }
     var activeFeaturedIndex by remember(featuredIds) { mutableIntStateOf(0) }
     LaunchedEffect(featuredIds) {
@@ -1346,7 +1361,6 @@ private fun HomeScreen(
                 Box(
                     Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 5.dp)
                         .aspectRatio(16f / 9f).clip(RoundedCornerShape(17.dp)).background(Panel)
-                        .clickable { onMovie(hero) }
                 ) {
                     AsyncImage(
                         model = hero.backdrop ?: hero.poster,
@@ -1378,13 +1392,27 @@ private fun HomeScreen(
                         )
                         if (details.isNotEmpty()) Text(details.joinToString("  •  "), color = Color(0xFFE1E1E1),
                             fontSize = 10.sp, maxLines = 2, modifier = Modifier.padding(top = 8.dp))
+                        if (!hero.isAvailable) {
+                            val releaseLabel = hero.releaseDate?.substringBefore("T")?.takeIf { it.isNotBlank() }
+                            Text(if (releaseLabel != null) "COMING SOON  •  $releaseLabel" else "COMING SOON",
+                                color = Color(0xFFFFC857), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 10.dp))
+                        }
                         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Button(
-                                onClick = { if ((positions[hero.id] ?: 0L) > 30_000L) onResume(hero) else onMovie(hero) }, modifier = Modifier.weight(1f).height(49.dp),
-                                shape = RoundedCornerShape(5.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Color.Black)
-                            ) {
-                                Text(if ((positions[hero.id] ?: 0L) > 30_000L) "▶  Resume" else "▶  Play Movie", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            if (hero.isAvailable) {
+                                Button(
+                                    onClick = { if ((positions[hero.id] ?: 0L) > 30_000L) onResume(hero) else onMovie(hero) }, modifier = Modifier.weight(1f).height(49.dp),
+                                    shape = RoundedCornerShape(5.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Color.Black)
+                                ) {
+                                    Text(if ((positions[hero.id] ?: 0L) > 30_000L) "▶  Resume" else "▶  Play", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
+                            } else {
+                                OutlinedButton(onClick = { onToggleReminder(hero) }, modifier = Modifier.weight(1f).height(49.dp),
+                                    shape = RoundedCornerShape(5.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xB32C2C2C), contentColor = White), border = null) {
+                                    Text(if (hero.id in reminderIds) "✓  Reminder Set" else "◷  Remind Me", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
                             }
                             OutlinedButton(
                                 onClick = { onToggleLike(hero) }, modifier = Modifier.weight(1f).height(49.dp),
