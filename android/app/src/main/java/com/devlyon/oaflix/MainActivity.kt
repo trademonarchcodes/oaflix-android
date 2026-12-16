@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.NotificationCompat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
@@ -93,7 +94,8 @@ data class ViewerNotification(
     val title: String,
     val message: String,
     val createdAt: Long,
-    val read: Boolean = false
+    val read: Boolean = false,
+    val movieId: String? = null
 )
 
 private fun loadViewerNotifications(context: android.content.Context): List<ViewerNotification> {
@@ -104,7 +106,8 @@ private fun loadViewerNotifications(context: android.content.Context): List<View
         (0 until array.length()).mapNotNull { index ->
             val item = array.optJSONObject(index) ?: return@mapNotNull null
             ViewerNotification(item.optString("id"), item.optString("title"), item.optString("message"),
-                item.optLong("createdAt"), item.optBoolean("read", false)).takeIf { it.id.isNotBlank() }
+                item.optLong("createdAt"), item.optBoolean("read", false),
+                item.optString("movieId").takeIf { it.isNotBlank() && it != "null" }).takeIf { it.id.isNotBlank() }
         }
     }.getOrDefault(emptyList())
 }
@@ -115,6 +118,7 @@ private fun saveViewerNotifications(context: android.content.Context, items: Lis
         array.put(org.json.JSONObject().apply {
             put("id", item.id); put("title", item.title); put("message", item.message)
             put("createdAt", item.createdAt); put("read", item.read)
+            put("movieId", item.movieId ?: org.json.JSONObject.NULL)
         })
     }
     context.getSharedPreferences("oaflix_viewer_notifications", android.content.Context.MODE_PRIVATE)
@@ -151,6 +155,29 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val api by lazy { OaflixApi(this) }
+
+    private fun showReleaseSystemNotification(item: ViewerNotification) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
+        val intent = android.content.Intent(this, MainActivity::class.java).apply {
+            flags = android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pending = android.app.PendingIntent.getActivity(
+            this, item.id.hashCode(), intent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, "oaflix_releases")
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(item.title)
+            .setContentText(item.message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(item.message))
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        runCatching { NotificationManagerCompat.from(this).notify(item.id.hashCode(), notification) }
+    }
 
     private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -248,13 +275,21 @@ class MainActivity : ComponentActivity() {
             }
             fun persistViewerNotifications() = saveViewerNotifications(this@MainActivity, viewerNotifications)
             fun markViewerNotificationRead(id: String) {
+                if (id.isBlank()) return
                 val index = viewerNotifications.indexOfFirst { it.id == id }
                 if (index >= 0 && !viewerNotifications[index].read) {
-                    viewerNotifications[index] = viewerNotifications[index].copy(read = true)
-                    persistViewerNotifications()
-                    if (id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) {
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            runCatching { api.markReleaseNotificationRead(id) }
+                    lifecycleScope.launch {
+                        try {
+                            if (id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) {
+                                withContext(Dispatchers.IO) { api.markReleaseNotificationRead(id) }
+                            }
+                            val latest = viewerNotifications.indexOfFirst { it.id == id }
+                            if (latest >= 0) {
+                                viewerNotifications[latest] = viewerNotifications[latest].copy(read = true)
+                                persistViewerNotifications()
+                            }
+                        } catch (e: Exception) {
+                            featureMessage = e.message ?: "Could not mark this notification as read."
                         }
                     }
                 }
@@ -267,8 +302,12 @@ class MainActivity : ComponentActivity() {
                     }.onSuccess { incoming ->
                         incoming.forEach { remote ->
                             val index = viewerNotifications.indexOfFirst { it.id == remote.id }
-                            if (index < 0) viewerNotifications.add(0, remote)
-                            else if (remote.read && !viewerNotifications[index].read) {
+                            if (index < 0) {
+                                viewerNotifications.add(0, remote)
+                                if (!remote.read && remote.createdAt >= System.currentTimeMillis() - 120_000L) {
+                                    showReleaseSystemNotification(remote)
+                                }
+                            } else if (remote.read && !viewerNotifications[index].read) {
                                 viewerNotifications[index] = viewerNotifications[index].copy(read = true)
                             }
                         }
@@ -693,7 +732,11 @@ class MainActivity : ComponentActivity() {
                             seriesEpisodes = seriesEpisodes,
                             movieParts = movieParts,
                             onOpenContent = { selected = it; playingTrailer = false; isPlayerOpen = it.contentType != "series" },
-                            onPlay = { isPlayerOpen = true },
+                            onPlay = {
+                                val resumeAt = watchPositions[selectedMovie.id] ?: 0L
+                                if (resumeAt > 0L) player?.seekTo(resumeAt)
+                                isPlayerOpen = true
+                            },
                             onToggleLike = {
                                 val target = selected!!
                                 val next = target.id !in likedIds
@@ -943,7 +986,17 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 persistViewerNotifications()
                                             },
-                                            onOpenUpdate = { id -> markViewerNotificationRead(id); navigateTo("App Updates") }
+                                            onOpenUpdate = { id -> markViewerNotificationRead(id); navigateTo("App Updates") },
+                                            onOpenMovie = { movieId ->
+                                                val notificationId = viewerNotifications.firstOrNull { it.movieId == movieId }?.id
+                                                if (!notificationId.isNullOrBlank()) markViewerNotificationRead(notificationId)
+                                                val match = movies.firstOrNull { it.id == movieId }
+                                                if (match != null) selected = match
+                                                else lifecycleScope.launch {
+                                                    runCatching { withContext(Dispatchers.IO) { api.movies() } }
+                                                        .onSuccess { refreshed -> movies = refreshed; selected = refreshed.firstOrNull { it.id == movieId } }
+                                                }
+                                            }
                                         )
                                         "Notification Preferences" -> NotificationSettingsScreen()
                                         else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie ->
@@ -1151,8 +1204,8 @@ private fun HomeScreen(
     val hero = homepageTitles.firstOrNull { it.featured } ?: homepageTitles.firstOrNull()
     val cinematicTransition = rememberInfiniteTransition(label = "hero-cinematic-zoom")
     val heroZoom by cinematicTransition.animateFloat(
-        initialValue = 1f, targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(animation = tween(12000, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
+        initialValue = 1.035f, targetValue = 1.17f,
+        animationSpec = infiniteRepeatable(animation = tween(7200, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
         label = "heroZoom"
     )
     LazyColumn(
@@ -2089,7 +2142,7 @@ private fun AppSettingsScreen(onNotifications: () -> Unit) {
 }
 
 @Composable
-private fun NotificationInboxScreen(notifications: List<ViewerNotification>, onRead: (String) -> Unit, onOpenUpdate: (String) -> Unit, onMarkAllRead: () -> Unit) {
+private fun NotificationInboxScreen(notifications: List<ViewerNotification>, onRead: (String) -> Unit, onOpenUpdate: (String) -> Unit, onOpenMovie: (String) -> Unit, onMarkAllRead: () -> Unit) {
     val unread = notifications.count { !it.read }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 20.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -2109,13 +2162,21 @@ private fun NotificationInboxScreen(notifications: List<ViewerNotification>, onR
         } else {
             LazyColumn(contentPadding = PaddingValues(top = 18.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(notifications, key = { it.id }) { item ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (item.read) Panel else Color(0xFF2A171A)).clickable { if (item.id.startsWith("app-update-")) onOpenUpdate(item.id) else onRead(item.id) }.padding(15.dp), verticalAlignment = Alignment.Top) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (item.read) Panel else Color(0xFF2A171A)).clickable {
+                        when {
+                            item.id.startsWith("app-update-") -> onOpenUpdate(item.id)
+                            !item.movieId.isNullOrBlank() -> onOpenMovie(item.movieId)
+                            else -> onRead(item.id)
+                        }
+                    }.padding(15.dp), verticalAlignment = Alignment.Top) {
                         Box(Modifier.padding(top = 4.dp).size(9.dp).clip(RoundedCornerShape(50)).background(if (item.read) Color.Transparent else Accent))
                         Column(Modifier.weight(1f).padding(start = 11.dp)) {
                             Text(item.title, color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             Text(item.message, color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
                             Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(item.createdAt)), color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp))
-                            if (item.id.startsWith("app-update-")) Text("VIEW UPDATE  →", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp)) else if (!item.read) TextButton(onClick = { onRead(item.id) }, contentPadding = PaddingValues(0.dp)) { Text("MARK AS READ", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                            if (item.id.startsWith("app-update-")) Text("VIEW UPDATE  →", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+                            else if (!item.movieId.isNullOrBlank()) Text("WATCH NOW  →", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+                            else if (!item.read) TextButton(onClick = { onRead(item.id) }, contentPadding = PaddingValues(0.dp)) { Text("MARK AS READ", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
                         }
                     }
                 }
