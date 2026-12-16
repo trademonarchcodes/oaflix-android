@@ -1778,6 +1778,9 @@ private fun FullscreenPlayerScreen(
                 if (latestLocked) true else gestureDetector.onTouchEvent(event)
             }
         } }, modifier = Modifier.fillMaxSize(), update = { view ->
+            // The player instance is recreated when the episode, intro or stream changes.
+            // Rebind the retained PlayerView or it can keep rendering a released player.
+            if (view.player !== player) view.player = player
             view.useController = false
             view.hideController()
             view.post { gestureViewWidth = view.width; gestureViewHeight = view.height }
