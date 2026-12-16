@@ -29,7 +29,8 @@ jobs:
       - name: Verify launcher resources
         run: |
           test -s android/app/src/main/res/drawable/oaflix_logo.png
-          grep -q '@drawable/oaflix_launcher_foreground' android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          test -s android/app/src/main/res/drawable/ic_launcher_foreground.xml
+          grep -q '@drawable/ic_launcher_foreground' android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
           for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             test -s "android/app/src/main/res/mipmap-$density/ic_launcher.png"
           done
