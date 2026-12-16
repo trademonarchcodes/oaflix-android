@@ -359,33 +359,6 @@ class OaflixApi(context: Context) {
         }.toMap()
     }
 
-    fun newReleaseNotifications(): List<Map<String, String>> {
-        val token = validAccessToken()
-        val userId = currentUserId(token)
-        val path = "/rest/v1/viewer_notifications?select=id,title,body,created_at,movie_id&user_id=eq.$userId&read_at=is.null&order=created_at.desc&limit=30"
-        val rows: List<Map<String, Any?>> = gson.fromJson(execute(request(path, token).get().build()),
-            object : TypeToken<List<Map<String, Any?>>>() {}.type)
-        return rows.mapNotNull { row ->
-            val id = row["id"]?.toString() ?: return@mapNotNull null
-            mapOf(
-                "id" to id,
-                "title" to (row["title"]?.toString() ?: "New on OAFLIX"),
-                "body" to (row["body"]?.toString() ?: "A new title is ready to watch."),
-                "created_at" to (row["created_at"]?.toString() ?: ""),
-                "movie_id" to (row["movie_id"]?.toString() ?: "")
-            )
-        }
-    }
-
-    fun markViewerReleaseNotificationRead(notificationId: String) {
-        val token = validAccessToken()
-        val userId = currentUserId(token)
-        val body = gson.toJson(mapOf("read_at" to java.time.Instant.now().toString()))
-            .toRequestBody("application/json".toMediaType())
-        execute(request("/rest/v1/viewer_notifications?id=eq.$notificationId&user_id=eq.$userId", token)
-            .patch(body).header("Prefer", "return=minimal").build())
-    }
-
     fun recordMovieDownload(movieId: String) {
         val token = validAccessToken()
         val userId = currentUserId(token)
