@@ -2008,6 +2008,7 @@ private fun FullscreenPlayerScreen(
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(factory = { context -> PlayerView(context).apply {
             this.player = player; useController = false; controllerAutoShow = false
+            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING); setKeepContentOnPlayerReset(true)
             isFocusable = true; isFocusableInTouchMode = true
             setOnKeyListener { _, keyCode, event ->
