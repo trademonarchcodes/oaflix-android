@@ -18,8 +18,6 @@ class OaflixFirebaseMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
         if (data["app_id"] != "viewer") return
-        val settings = getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE)
-        if (data["notification_type"] == "new_release" && !settings.getBoolean("notify_releases", true)) return
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
 
