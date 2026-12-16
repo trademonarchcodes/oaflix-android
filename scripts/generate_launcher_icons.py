@@ -1,76 +1,47 @@
 #!/usr/bin/env python3
-"""Create Android launcher and notification icons from the user's exact OAFLIX artwork."""
+"""Generate Viewer launcher resources matching the OAFLIX Studio launcher artwork."""
 from pathlib import Path
+from io import BytesIO
 from PIL import Image
+import cairosvg
 
-REPO = Path(__file__).resolve().parents[1]
-RES = REPO / "android/app/src/main/res"
-SOURCE = REPO / "branding/original-logo/oaflix-original.png"
+ROOT = Path(__file__).resolve().parents[1]
+RES = ROOT / "android/app/src/main/res"
 SIZES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 
+# This is the same legacy launcher vector used by OAFLIX Studio.
+SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+<path fill="#080808" d="M0,0h108v108h-108z"/>
+<path fill="#F20A18" fill-rule="evenodd" d="M54,9 C78,9 99,29 99,53 C99,78 79,99 54,99 C29,99 9,79 9,54 C9,29 29,9 54,9 Z M54,25 C38,25 25,38 25,54 C25,70 38,83 54,83 C70,83 83,70 83,54 C83,38 70,25 54,25 Z"/>
+<path fill="#A9000B" d="M25,68 C37,63 52,54 65,42 C73,35 78,29 82,25 C91,33 96,43 97,54 C97,75 79,94 57,98 C40,98 25,88 17,74 Z"/>
+</svg>"""
 
-def load_source() -> Image.Image:
-    if not SOURCE.is_file():
-        raise FileNotFoundError(f"Uploaded original OAFLIX artwork missing: {SOURCE}")
-    with Image.open(SOURCE) as source:
-        image = source.convert("RGBA")
-    if image.width != image.height:
-        raise ValueError(f"OAFLIX launcher artwork must be square; got {image.size}")
-    return image
-
-
-def contain(image: Image.Image, size: int, fraction: float) -> Image.Image:
-    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    logo = image.copy()
-    max_side = int(size * fraction)
-    logo.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
-    canvas.alpha_composite(logo, ((size - logo.width) // 2, (size - logo.height) // 2))
-    return canvas
-
-
-def make_notification_icon(image: Image.Image) -> Image.Image:
-    """Convert the original red logo pixels into Android's required white/transparent glyph."""
-    import colorsys
-
-    rgb = image.convert("RGB")
-    out = Image.new("RGBA", image.size, (255, 255, 255, 0))
-    src = rgb.load()
-    dst = out.load()
-    for y in range(image.height):
-        for x in range(image.width):
-            r, g, b = src[x, y]
-            h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
-            # Keep the red portions of the actual OAFLIX artwork; discard black background.
-            if (h < 0.055 or h > 0.945) and s > 0.42 and v > 0.16:
-                alpha = int(255 * min(1.0, max(0.0, (s - 0.30) / 0.55)))
-                dst[x, y] = (255, 255, 255, alpha)
-    return out
-
+def render(size: int) -> Image.Image:
+    png = cairosvg.svg2png(bytestring=SVG.encode(), output_width=size, output_height=size)
+    return Image.open(BytesIO(png)).convert("RGBA")
 
 def main() -> None:
-    logo = load_source()
+    # Keep the existing artwork preview resource in sync too.
+    (RES / "drawable").mkdir(parents=True, exist_ok=True)
+    render(512).save(RES / "drawable/oaflix_logo.png", optimize=True)
 
-    # Adaptive icon: inset the complete supplied artwork slightly so Android's
-    # launcher mask does not cut the glossy red rounded-square edge.
-    adaptive = contain(logo, 1024, 0.90)
-    (RES / "drawable-nodpi").mkdir(parents=True, exist_ok=True)
-    adaptive.save(RES / "drawable-nodpi/oaflix_launcher_foreground.png", optimize=True)
-
-    # Legacy launcher densities use the full original artwork, with no crop/stretch.
     for density, size in SIZES.items():
         folder = RES / f"mipmap-{density}"
         folder.mkdir(parents=True, exist_ok=True)
-        contain(logo, size, 1.0).convert("RGB").save(
-            folder / "ic_launcher.png", format="PNG", optimize=True
-        )
+        render(size).save(folder / "ic_launcher.png", optimize=True)
 
-    # Android notification small icons must be monochrome with transparent background.
-    stat = make_notification_icon(logo)
-    stat.thumbnail((96, 96), Image.Resampling.LANCZOS)
-    stat_canvas = Image.new("RGBA", (96, 96), (0, 0, 0, 0))
-    stat_canvas.alpha_composite(stat, ((96 - stat.width) // 2, (96 - stat.height) // 2))
-    stat_canvas.save(RES / "drawable-nodpi/ic_stat_oaflix.png", optimize=True)
-
+    # Status-bar notification icons must be monochrome; derive the glyph from
+    # the same Studio mark while keeping the Android-required transparent field.
+    icon = render(96)
+    out = Image.new("RGBA", icon.size, (0, 0, 0, 0))
+    src, dst = icon.load(), out.load()
+    for y in range(icon.height):
+        for x in range(icon.width):
+            r, g, b, a = src[x, y]
+            if a and r > g * 1.35 and r > b * 1.35:
+                dst[x, y] = (255, 255, 255, a)
+    (RES / "drawable-nodpi").mkdir(parents=True, exist_ok=True)
+    out.save(RES / "drawable-nodpi/ic_stat_oaflix.png", optimize=True)
 
 if __name__ == "__main__":
     main()
