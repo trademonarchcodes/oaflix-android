@@ -976,6 +976,7 @@ class MainActivity : ComponentActivity() {
                                             viewedIds.mapNotNull { id -> movies.firstOrNull { it.id == id } },
                                             watchPositions, viewedDates,
                                             onMovie = { selected = it },
+                                            onResume = { movie -> selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = "" },
                                             onRemove = { movie ->
                                                 lifecycleScope.launch {
                                                     try {
@@ -2108,7 +2109,7 @@ private fun ProfileAction(title: String, description: String, mark: String, onCl
 @Composable
 private fun WatchHistoryScreen(
     movies: List<Movie>, positions: Map<String, Long>, viewedDates: Map<String, String>, onMovie: (Movie) -> Unit,
-    onRemove: (Movie) -> Unit, onClear: () -> Unit
+    onResume: (Movie) -> Unit, onRemove: (Movie) -> Unit, onClear: () -> Unit
 ) {
     var confirmClear by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(horizontal = 17.dp)) {
@@ -2138,7 +2139,7 @@ private fun WatchHistoryScreen(
                             val duration = movie.runtimeMinutes * 60_000L
                             LinearProgressIndicator(progress = { (p.toFloat() / duration).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth().padding(top = 7.dp), color = Accent)
                         }
-                        Text("RESUME  →", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                        Text("RESUME  →", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp).clickable { onResume(movie) })
                     }
                     TextButton(onClick = { onRemove(movie) }) { Text("REMOVE", color = Muted, fontSize = 9.sp) }
                 }
