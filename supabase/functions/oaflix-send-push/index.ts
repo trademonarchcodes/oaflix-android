@@ -133,6 +133,27 @@ Deno.serve(async (request: Request) => {
   if (!Array.isArray(claimed) || claimed.length === 0) return json({ status: "already_claimed" });
 
   try {
+    let notificationBody = item.body;
+    if (item.app_id === "viewer" && item.movie_id) {
+      const movieResponse = await adminRequest(
+        `movies?id=eq.${encodeURIComponent(item.movie_id)}&select=is_published,moderation_status,release_date,content_type&limit=1`,
+      );
+      if (!movieResponse.ok) throw new Error("Could not verify the published Viewer title.");
+      const movieRows = await movieResponse.json();
+      const movie = movieRows[0];
+      if (!movie || movie.is_published !== true || movie.moderation_status !== "approved") {
+        await updateQueue(queueId, { status: "skipped", last_error: "Title is no longer published and approved.", dispatched_at: new Date().toISOString() });
+        return json({ status: "skipped", reason: "title_not_published" });
+      }
+      if (movie.release_date && Date.parse(movie.release_date) > Date.now()) {
+        await updateQueue(queueId, { status: "pending", scheduled_for: movie.release_date, last_error: null });
+        return json({ status: "rescheduled", scheduled_for: movie.release_date });
+      }
+      notificationBody = movie.content_type === "episode"
+        ? "A new episode is now available to watch."
+        : "A new title is now available to watch.";
+    }
+
     const category = item.app_id === "viewer"
       ? (item.notification_type === "new_release" ? "new_releases" : item.notification_type)
       : "studio_updates";
@@ -162,7 +183,7 @@ Deno.serve(async (request: Request) => {
       notification_id: item.source_notification_id,
       notification_type: item.notification_type,
       title: item.title,
-      body: item.body,
+      body: notificationBody,
     };
     if (item.movie_id) data.movie_id = item.movie_id;
     if (item.entity_type) data.entity_type = item.entity_type;
@@ -183,7 +204,7 @@ Deno.serve(async (request: Request) => {
           body: JSON.stringify({
             message: {
               token: device.fcm_token,
-              notification: { title: item.title, body: item.body },
+              notification: { title: item.title, body: notificationBody },
               data,
               android: {
                 priority: "HIGH",
