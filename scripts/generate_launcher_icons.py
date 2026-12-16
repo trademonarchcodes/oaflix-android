@@ -26,9 +26,12 @@ def main() -> None:
             vector.unlink()
         cairosvg.svg2png(bytestring=SVG.encode("utf-8"), write_to=str(folder / "ic_launcher.png"),
                          output_width=size, output_height=size)
-    fallback = ROOT / "mipmap-anydpi/ic_launcher.xml"
-    if fallback.exists():
-        fallback.unlink()
+    # Make the raster launcher icon the actual manifest-resolved icon.
+    # Some APK scanners cannot decode adaptive-icon XML and substitute a robot.
+    for fallback in (ROOT / "mipmap-anydpi/ic_launcher.xml",
+                     ROOT / "mipmap-anydpi-v26/ic_launcher.xml"):
+        if fallback.exists():
+            fallback.unlink()
 
 
 if __name__ == "__main__":
