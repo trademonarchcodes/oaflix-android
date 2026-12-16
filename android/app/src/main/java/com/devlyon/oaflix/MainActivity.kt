@@ -1469,6 +1469,16 @@ private fun HomeScreen(
             item { HomeSectionHeading("Continue Watching") }
             item { ContinueWatchingRail(continueWatching, positions, onMovie, onResume) }
         }
+        val animationTitles = movies.filter { it.contentType == "animation" && it.isAvailable }
+        if (animationTitles.isNotEmpty()) {
+            item { HomeSectionHeading("OAFLIX Animation") }
+            item { MovieRail(animationTitles, onMovie) }
+        }
+        val sermonTitles = movies.filter { it.contentType == "sermon" && it.isAvailable }
+        if (sermonTitles.isNotEmpty()) {
+            item { HomeSectionHeading("Sermons") }
+            item { MovieRail(sermonTitles, onMovie) }
+        }
         val recentlyAdded = homepageTitles.filter { it.id !in featuredIds }.take(12)
         if (recentlyAdded.isNotEmpty()) {
             item { HomeSectionHeading("Recently Added") }
