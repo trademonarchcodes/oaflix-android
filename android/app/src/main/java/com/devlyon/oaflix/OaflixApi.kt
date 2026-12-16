@@ -234,8 +234,22 @@ class OaflixApi(context: Context) {
                 "updated_at" to java.time.Instant.now().toString()
             )).toRequestBody("application/json".toMediaType())
             execute(request("/rest/v1/push_notification_preferences?on_conflict=user_id,app_id,category", access).post(preferenceBody)
-                .header("Prefer", "resolution=merge-duplicates,return=minimal").build())
+                .header("Prefer", "resolution=ignore-duplicates,return=minimal").build())
         }
+        val remoteRows: List<Map<String, Any?>> = gson.fromJson(
+            execute(request("/rest/v1/push_notification_preferences?select=category,enabled&user_id=eq.$userId&app_id=eq.viewer", access).get().build()),
+            object : TypeToken<List<Map<String, Any?>>>() {}.type
+        )
+        val editor = settings.edit()
+        remoteRows.forEach { row ->
+            val enabled = row["enabled"] as? Boolean ?: return@forEach
+            when (row["category"]?.toString()) {
+                "new_releases" -> editor.putBoolean("notify_releases", enabled)
+                "account" -> editor.putBoolean("notify_account", enabled)
+                "downloads" -> editor.putBoolean("notify_downloads", enabled)
+            }
+        }
+        editor.apply()
     }
 
     fun setPushPreference(category: String, enabled: Boolean) {
