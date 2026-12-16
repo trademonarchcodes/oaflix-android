@@ -1304,9 +1304,20 @@ private fun HomeScreen(
     onResume: (Movie) -> Unit, onToggleLike: (Movie) -> Unit, onDiscover: () -> Unit
 ) {
     val homepageTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.isAvailable }
-    val hero = homepageTitles.firstOrNull { it.featured }
-        ?: homepageTitles.firstOrNull { it.contentType == "movie" }
-        ?: homepageTitles.firstOrNull { it.contentType == "series" }
+    val featuredTitles = homepageTitles.filter { it.featured }
+    val featuredIds = featuredTitles.map { it.id }
+    var activeFeaturedIndex by remember(featuredIds) { mutableIntStateOf(0) }
+    LaunchedEffect(featuredIds) {
+        if (featuredTitles.size > 1) {
+            while (true) {
+                delay(4000L)
+                activeFeaturedIndex = (activeFeaturedIndex + 1) % featuredTitles.size
+            }
+        }
+    }
+    val hero = if (featuredTitles.isNotEmpty()) featuredTitles[activeFeaturedIndex.coerceIn(0, featuredTitles.lastIndex)]
+        else homepageTitles.firstOrNull { it.contentType == "movie" }
+            ?: homepageTitles.firstOrNull { it.contentType == "series" }
     val cinematicTransition = rememberInfiniteTransition(label = "hero-cinematic-zoom")
     val heroZoom by cinematicTransition.animateFloat(
         initialValue = 1.035f, targetValue = 1.17f,
@@ -1373,6 +1384,22 @@ private fun HomeScreen(
                             }
                         }
                     }
+                    if (featuredTitles.size > 1) {
+                        Row(
+                            Modifier.align(Alignment.TopEnd).padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            featuredTitles.forEachIndexed { index, _ ->
+                                Box(
+                                    Modifier
+                                        .width(if (index == activeFeaturedIndex) 18.dp else 6.dp)
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (index == activeFeaturedIndex) Accent else White.copy(alpha = 0.72f))
+                                )
+                            }
+                        }
+                    }
                 }
             }
         } else if (!busy && homepageTitles.isEmpty()) {
@@ -1420,15 +1447,10 @@ private fun HomeScreen(
             item { HomeSectionHeading("Continue Watching") }
             item { ContinueWatchingRail(continueWatching, positions, onMovie, onResume) }
         }
-        val recentlyAdded = homepageTitles.filter { it.id != hero?.id }.take(12)
+        val recentlyAdded = homepageTitles.filter { it.id !in featuredIds }.take(12)
         if (recentlyAdded.isNotEmpty()) {
             item { HomeSectionHeading("Recently Added") }
             item { MovieRail(recentlyAdded, onMovie) }
-        }
-        val featured = homepageTitles.filter { it.featured && it.id != hero?.id }
-        if (featured.isNotEmpty()) {
-            item { HomeSectionHeading("Featured on OAFLIX") }
-            item { MovieRail(featured, onMovie) }
         }
         val tasteSeeds = (likedMovies + continueWatching).distinctBy { it.id }
         val tasteIds = tasteSeeds.map { it.id }.toSet()
