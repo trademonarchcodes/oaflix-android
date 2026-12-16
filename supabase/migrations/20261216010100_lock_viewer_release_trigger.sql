@@ -1,0 +1,1 @@
+revoke all on function public.notify_viewers_of_published_movie() from public, anon, authenticated;
