@@ -15,12 +15,12 @@ on:
       version_name:
         description: "Release version, for example 1.0.0"
         required: true
-        default: "1.3.37"
+        default: "1.3.38"
         type: string
       version_code:
         description: "Android version code (must increase for every release)"
         required: true
-        default: "49"
+        default: "50"
         type: string
 
 concurrency:
@@ -86,20 +86,34 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          OAFLIX_VERSION_NAME: ${{ github.event.inputs.version_name || '1.3.37' }}
+          OAFLIX_VERSION_NAME: ${{ github.event.inputs.version_name || '1.3.38' }}
           OAFLIX_VERSION_CODE: ${{ github.event.inputs.version_code || '49' }}
         run: gradle assembleRelease --no-daemon
 
-      - name: Verify release APK
+      - name: Verify release APK integrity, signature, alignment and package
         run: |
-          test -s android/app/build/outputs/apk/release/app-release.apk
-          echo "OAFLIX launcher resources packaged into release APK."
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          unzip -t "$APK"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -x "$BUILD_TOOLS/apksigner"
+          test -x "$BUILD_TOOLS/zipalign"
+          test -x "$BUILD_TOOLS/aapt"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          "$BUILD_TOOLS/zipalign" -c -v 4 "$APK"
+          BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='com.devlyon.oaflix' versionCode='50' versionName='1.3.38'"
+          echo "$BADGING" | grep -F "sdkVersion:'24'"
+          echo "$BADGING" | grep -F "targetSdkVersion:'35'"
+          sha256sum "$APK"
+          echo "APK archive, Android signing, alignment, package ID and version verified."
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ github.event.inputs.version_name || '1.3.37' }}
-          name: OAFLIX v${{ github.event.inputs.version_name || '1.3.37' }}
+          tag_name: v${{ github.event.inputs.version_name || '1.3.38' }}
+          name: OAFLIX v${{ github.event.inputs.version_name || '1.3.38' }}
           generate_release_notes: true
           files: android/app/build/outputs/apk/release/app-release.apk
         env:
@@ -107,7 +121,7 @@ jobs:
 
       - name: Publish latest update manifest
         env:
-          RELEASE_VERSION: ${{ github.event.inputs.version_name || '1.3.37' }}
+          RELEASE_VERSION: ${{ github.event.inputs.version_name || '1.3.38' }}
         run: |
           cat > update.json <<EOF
           {
