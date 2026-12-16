@@ -415,6 +415,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(signedIn) {
+                if (!signedIn) return@LaunchedEffect
+                while (true) {
+                    val entries = withContext(Dispatchers.IO) { offlineManager.list() }
+                    offlineEntries = entries
+                    offlineUris = entries.filter { it.status == "Ready" }
+                        .mapNotNull { entry ->
+                            withContext(Dispatchers.IO) { offlineManager.localUri(entry.movie.id) }
+                                ?.let { entry.movie.id to it }
+                        }.toMap()
+                    entries.filter { it.status == "Ready" }.forEach { entry ->
+                        withContext(Dispatchers.IO) {
+                            runCatching { api.recordMovieDownload(entry.movie.id, entry.downloadId) }
+                        }
+                    }
+                    delay(15_000)
+                }
+            }
             LaunchedEffect(selectedTab) {
                 if (selectedTab == "Downloads" && signedIn) {
                     while (true) {
@@ -782,7 +800,6 @@ class MainActivity : ComponentActivity() {
                                     try {
                                         val url = withContext(Dispatchers.IO) { api.offlineVideoUrl(target) }
                                         featureMessage = withContext(Dispatchers.IO) { offlineManager.enqueue(target, url) }
-                                        withContext(Dispatchers.IO) { runCatching { api.recordMovieDownload(target.id) } }
                                         offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not start download." }
                                 }
