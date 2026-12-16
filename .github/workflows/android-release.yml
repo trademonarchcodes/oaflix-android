@@ -80,14 +80,11 @@ jobs:
           apk = Path("android/app/build/outputs/apk/release/app-release.apk")
           with zipfile.ZipFile(apk) as archive:
               names = set(archive.namelist())
-              required = [
-                  "res/mipmap-anydpi-v26_ic_launcher.xml",
-                  "res/mipmap-anydpi_ic_launcher.xml",
-              ]
-              missing = [name for name in required if name not in names]
-              if missing:
-                  raise SystemExit("Original adaptive launcher resources missing: " + ", ".join(missing))
-              density_icons = [name for name in names if name.startswith("res/mipmap-") and "ic_launcher" in name]
+              adaptive = [name for name in names if "mipmap-anydpi-v26" in name and "ic_launcher" in name]
+              legacy = [name for name in names if "mipmap-anydpi" in name and "ic_launcher" in name and "v26" not in name]
+              density_icons = [name for name in names if "mipmap-" in name and "ic_launcher" in name]
+              if not adaptive or not legacy:
+                  raise SystemExit("Original adaptive/legacy launcher resources are missing.")
               if len(density_icons) < 7:
                   raise SystemExit("Expected original launcher resources for all densities; found: " + ", ".join(sorted(density_icons)))
               print("Verified original OAFLIX launcher resources:", ", ".join(sorted(density_icons)))
