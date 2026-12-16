@@ -1562,6 +1562,8 @@ private fun FullscreenPlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var isPlaying by remember(player) { mutableStateOf(player?.isPlaying == true) }
     var duration by remember(player) { mutableLongStateOf(player?.duration?.coerceAtLeast(0L) ?: 0L) }
+    var nextCountdownSeconds by remember(movie.id) { mutableIntStateOf(-1) }
+    val latestOnNext by rememberUpdatedState(onNext)
     val gestureContext = LocalContext.current
     val latestPlayer by rememberUpdatedState(player)
     val latestBrightness by rememberUpdatedState(brightness)
@@ -1609,6 +1611,24 @@ private fun FullscreenPlayerScreen(
             isPlaying = player?.isPlaying == true
             delay(250)
         }
+    }
+    LaunchedEffect(player, movie.id, hasNext, autoPlayNext) {
+        nextCountdownSeconds = -1
+        val activePlayer = player
+        if (!hasNext || !autoPlayNext || movie.contentType != "episode" || activePlayer == null) return@LaunchedEffect
+        while (activePlayer.duration <= 0L || activePlayer.duration - activePlayer.currentPosition > 15_000L) {
+            if (activePlayer.playbackState == androidx.media3.common.Player.STATE_ENDED) return@LaunchedEffect
+            delay(250)
+        }
+        var seconds = 15
+        nextCountdownSeconds = seconds
+        while (seconds > 0 && activePlayer.isPlaying && activePlayer.playbackState != androidx.media3.common.Player.STATE_ENDED) {
+            delay(1_000)
+            seconds -= 1
+            nextCountdownSeconds = seconds
+        }
+        if (seconds <= 0 && activePlayer.isPlaying && hasNext && autoPlayNext) latestOnNext()
+        nextCountdownSeconds = -1
     }
     LaunchedEffect(isPlaying, controlsVisible) {
         if (isPlaying && controlsVisible && !locked) {
@@ -1723,6 +1743,28 @@ private fun FullscreenPlayerScreen(
                     Spacer(Modifier.weight(1f))
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = autoPlayNext, onCheckedChange = onAutoPlayNext, colors = CheckboxDefaults.colors(checkedColor = Accent)); Text("AUTO NEXT", color = Color.White, fontSize = 9.sp) }
                     if (hasNext) Text(if (nextLabel.isBlank()) "NEXT ›" else "$nextLabel  ›", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.clickable(onClick = onNext).padding(6.dp))
+                }
+            }
+        }
+        val remainingToEnd = (duration - position).coerceAtLeast(0L)
+        if (!locked && hasNext && movie.contentType == "episode" && duration > 0L && remainingToEnd <= 20_000L) {
+            val progress = if (nextCountdownSeconds >= 0) ((15 - nextCountdownSeconds) / 15f).coerceIn(0f, 1f) else 0f
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 112.dp)
+                    .width(218.dp).clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xE6101115))
+                    .clickable { latestOnNext() }
+                    .padding(horizontal = 13.dp, vertical = 10.dp)
+            ) {
+                Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomStart).background(Color.White.copy(alpha = 0.18f))) {
+                    Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Accent))
+                }
+                Column {
+                    Text(if (nextCountdownSeconds >= 0) "UP NEXT  ·  ${nextCountdownSeconds}s" else "UP NEXT",
+                        color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                    Text("S${movie.seasonNumber ?: 1} · EP ${(movie.episodeNumber ?: 0) + 1}  〉  PLAY NOW",
+                        color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 5.dp))
                 }
             }
         }
