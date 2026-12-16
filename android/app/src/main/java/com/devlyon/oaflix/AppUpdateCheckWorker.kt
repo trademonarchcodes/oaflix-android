@@ -43,17 +43,16 @@ class AppUpdateCheckWorker(context: Context, params: WorkerParameters) : Corouti
             if (compareVersions(version, BuildConfig.VERSION_NAME) > 0) {
                 val prefs = applicationContext.getSharedPreferences("oaflix_app_update_alerts", Context.MODE_PRIVATE)
                 if (prefs.getString("last_notified_version", "") != version) {
-                    notifyUpdate(version)
-                    prefs.edit().putString("last_notified_version", version).apply()
+                    if (notifyUpdate(version)) prefs.edit().putString("last_notified_version", version).apply()
                 }
             }
             Result.success()
         } catch (_: Exception) { Result.retry() }
     }
 
-    private fun notifyUpdate(version: String) {
-        if (Build.VERSION.SDK_INT >= 33 && applicationContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        if (!NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()) return
+    private fun notifyUpdate(version: String): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 && applicationContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
+        if (!NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = applicationContext.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(NotificationChannel("oaflix_account", "Account and app updates", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Important OAFLIX account information and app updates" })
@@ -69,7 +68,7 @@ class AppUpdateCheckWorker(context: Context, params: WorkerParameters) : Corouti
             .setContentText("A new official version is ready. Tap to review and update OAFLIX.")
             .setStyle(NotificationCompat.BigTextStyle().bigText("A new official version is ready. Open App Updates in OAFLIX to download it."))
             .setContentIntent(pending).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_DEFAULT).build()
-        NotificationManagerCompat.from(applicationContext).notify(80340, notification)
+        return runCatching { NotificationManagerCompat.from(applicationContext).notify(80340, notification); true }.getOrDefault(false)
     }
 
     private fun compareVersions(a: String, b: String): Int {
