@@ -17,8 +17,12 @@ on:
       version_code:
         description: "Android version code (must increase for every release)"
         required: true
-        default: "36"
+        default: "38"
         type: string
+
+concurrency:
+  group: oaflix-viewer-release
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -88,6 +92,21 @@ jobs:
           EOF
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add update.json
-          git commit -m "Update Viewer release manifest for v${RELEASE_VERSION}" || echo "Manifest unchanged"
-          git push
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git reset --hard origin/main
+            cat > update.json <<EOF
+          {
+            "version": "${RELEASE_VERSION}",
+            "apkUrl": "https://github.com/trademonarchcodes/oaflix-android/releases/download/v${RELEASE_VERSION}/app-release.apk"
+          }
+          EOF
+            git add update.json
+            git commit -m "Update Viewer release manifest for v${RELEASE_VERSION}" || true
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            sleep $((attempt * 2))
+          done
+          echo "Could not publish update manifest after retries."
+          exit 1
