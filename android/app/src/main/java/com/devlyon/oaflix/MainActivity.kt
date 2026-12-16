@@ -1608,8 +1608,6 @@ private fun FullscreenPlayerScreen(
     var showBrightness by remember { mutableStateOf(false) }
     var showVolume by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf("") }
-    var nextCountdownRemainingMs by remember(movie.id) { mutableLongStateOf(0L) }
-    var nextTriggeredForMovie by remember(movie.id) { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var isPlaying by remember(player) { mutableStateOf(player?.isPlaying == true) }
     var duration by remember(player) { mutableLongStateOf(player?.duration?.coerceAtLeast(0L) ?: 0L) }
@@ -1684,19 +1682,6 @@ private fun FullscreenPlayerScreen(
         }
         if (seconds <= 0 && activePlayer.isPlaying && hasNext && autoPlayNext) latestOnNext()
         nextCountdownSeconds = -1
-    }
-    LaunchedEffect(position, duration, hasNext, autoPlayNext, isPlaying, movie.id) {
-        val remaining = duration - position
-        if (hasNext && autoPlayNext && isPlaying && duration > 0L && remaining in 1L..20_000L && !nextTriggeredForMovie) {
-            nextCountdownRemainingMs = remaining
-            if (remaining <= 300L) {
-                nextTriggeredForMovie = true
-                nextCountdownRemainingMs = 0L
-                onNext()
-            }
-        } else if (!hasNext || !autoPlayNext || !isPlaying || remaining > 20_000L) {
-            nextCountdownRemainingMs = 0L
-        }
     }
     LaunchedEffect(isPlaying, controlsVisible) {
         if (isPlaying && controlsVisible && !locked) {
@@ -1810,7 +1795,7 @@ private fun FullscreenPlayerScreen(
                     Box { Text("${playbackSpeed}x", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { speedOpen = true }.padding(6.dp)); DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) { listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed -> DropdownMenuItem(text = { Text("${speed}x") }, onClick = { onSpeed(speed); speedOpen = false }) } } }
                     Spacer(Modifier.weight(1f))
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = autoPlayNext, onCheckedChange = onAutoPlayNext, colors = CheckboxDefaults.colors(checkedColor = Accent)); Text("AUTO NEXT", color = Color.White, fontSize = 9.sp) }
-                    if (hasNext) Text(if (nextLabel.isBlank()) "NEXT ›" else "$nextLabel  ›", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.clickable { if (!nextTriggeredForMovie) { nextTriggeredForMovie = true; onNext() } }.padding(6.dp))
+                    if (hasNext) Text(if (nextLabel.isBlank()) "NEXT ›" else "$nextLabel  ›", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.clickable(onClick = onNext).padding(6.dp))
                 }
             }
         }
@@ -1833,23 +1818,6 @@ private fun FullscreenPlayerScreen(
                     Text("S${movie.seasonNumber ?: 1} · EP ${(movie.episodeNumber ?: 0) + 1}  〉  PLAY NOW",
                         color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 4.dp, bottom = 5.dp))
-                }
-            }
-        }
-        if (!locked && hasNext && autoPlayNext && nextCountdownRemainingMs > 0L) {
-            val fill = ((20_000L - nextCountdownRemainingMs).toFloat() / 20_000f).coerceIn(0f, 1f)
-            Column(
-                Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 104.dp)
-                    .widthIn(min = 190.dp, max = 240.dp)
-                    .clip(RoundedCornerShape(13.dp)).background(Color(0xE8101010))
-                    .clickable { if (!nextTriggeredForMovie) { nextTriggeredForMovie = true; onNext() } }
-                    .padding(12.dp)
-            ) {
-                Text("UP NEXT  ·  $nextLabel", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                Text("Starts in ${(nextCountdownRemainingMs / 1000L).coerceAtLeast(1L)}s  ·  PLAY NOW", color = Color(0xFFE9E9E9), fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
-                Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF555555))) {
-                    Box(Modifier.fillMaxWidth(fill).fillMaxHeight().background(Accent))
                 }
             }
         }
