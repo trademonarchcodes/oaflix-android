@@ -1114,7 +1114,7 @@ class MainActivity : ComponentActivity() {
                                                     likedIds = if (next) likedIds + movie.id else likedIds - movie.id
                                                 } catch (e: Exception) { featureMessage = e.message ?: "Could not update My List." }
                                             }
-                                        }, { selectedTab = "Discover" })
+                                        }, { selectedTab = "Discover" }, { selectedTab = "Shorts" })
                                     }
                                     }
                                     if (!wide) {
