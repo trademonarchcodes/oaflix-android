@@ -136,7 +136,7 @@ Deno.serve(async (request: Request) => {
     let notificationBody = item.body;
     if (item.app_id === "viewer" && item.movie_id) {
       const movieResponse = await adminRequest(
-        `movies?id=eq.${encodeURIComponent(item.movie_id)}&select=is_published,moderation_status,release_date,content_type&limit=1`,
+        `movies?id=eq.${encodeURIComponent(item.movie_id)}&select=is_published,moderation_status,release_date,content_type,parent_content_id&limit=1`,
       );
       if (!movieResponse.ok) throw new Error("Could not verify the published Viewer title.");
       const movieRows = await movieResponse.json();
@@ -148,6 +148,26 @@ Deno.serve(async (request: Request) => {
       if (movie.release_date && Date.parse(movie.release_date) > Date.now()) {
         await updateQueue(queueId, { status: "pending", scheduled_for: movie.release_date, last_error: null });
         return json({ status: "rescheduled", scheduled_for: movie.release_date });
+      }
+      if (movie.content_type === "episode") {
+        if (!movie.parent_content_id) {
+          await updateQueue(queueId, { status: "skipped", last_error: "Episode has no approved parent series.", dispatched_at: new Date().toISOString() });
+          return json({ status: "skipped", reason: "episode_parent_missing" });
+        }
+        const parentResponse = await adminRequest(
+          `movies?id=eq.${encodeURIComponent(movie.parent_content_id)}&select=is_published,moderation_status,release_date,content_type&limit=1`,
+        );
+        if (!parentResponse.ok) throw new Error("Could not verify the parent series release.");
+        const parentRows = await parentResponse.json();
+        const parent = parentRows[0];
+        if (!parent || parent.content_type !== "series" || parent.is_published !== true || parent.moderation_status !== "approved") {
+          await updateQueue(queueId, { status: "skipped", last_error: "Parent series is not published and approved.", dispatched_at: new Date().toISOString() });
+          return json({ status: "skipped", reason: "parent_series_unavailable" });
+        }
+        if (parent.release_date && Date.parse(parent.release_date) > Date.now()) {
+          await updateQueue(queueId, { status: "pending", scheduled_for: parent.release_date, last_error: null });
+          return json({ status: "rescheduled", scheduled_for: parent.release_date, reason: "parent_series_embargo" });
+        }
       }
       notificationBody = movie.content_type === "episode"
         ? "A new episode is now available to watch."
