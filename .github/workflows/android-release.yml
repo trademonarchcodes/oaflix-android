@@ -7,18 +7,19 @@ on:
     paths:
       - ".github/workflows/android-release.yml"
       - "android/app/src/main/**"
+      - "android/app/build.gradle.kts"
       - "scripts/generate_launcher_icons.py"
   workflow_dispatch:
     inputs:
       version_name:
         description: "Release version, for example 1.0.0"
         required: true
-        default: "1.3.32"
+        default: "1.3.33"
         type: string
       version_code:
         description: "Android version code (must increase for every release)"
         required: true
-        default: "45"
+        default: "46"
         type: string
 
 concurrency:
@@ -65,6 +66,15 @@ jobs:
           python3 -m pip install --quiet pillow
           python3 scripts/generate_launcher_icons.py
 
+      - name: Verify launcher resources
+        run: |
+          test -s android/app/src/main/res/drawable/oaflix_logo.png
+          test -s android/app/src/main/res/drawable-nodpi/oaflix_launcher_foreground.png
+          grep -q '@drawable/oaflix_launcher_foreground' android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            test -s "android/app/src/main/res/mipmap-$density/ic_launcher.png"
+          done
+
       - name: Build signed release APK
         working-directory: android
         env:
@@ -72,25 +82,20 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          OAFLIX_VERSION_NAME: ${{ github.event.inputs.version_name || '1.3.32' }}
-          OAFLIX_VERSION_CODE: ${{ github.event.inputs.version_code || '45' }}
+          OAFLIX_VERSION_NAME: ${{ github.event.inputs.version_name || '1.3.33' }}
+          OAFLIX_VERSION_CODE: ${{ github.event.inputs.version_code || '46' }}
         run: gradle assembleRelease --no-daemon
 
-      - name: Verify original OAFLIX launcher resources are preserved
+      - name: Verify release APK
         run: |
-          test -s android/app/src/main/res/drawable/oaflix_logo.png
-          grep -q '@drawable/oaflix_logo' android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            test -s "android/app/src/main/res/mipmap-$density/ic_launcher.png"
-          done
           test -s android/app/build/outputs/apk/release/app-release.apk
-          echo "Exact original OAFLIX logo is used by adaptive and raster launcher resources."
+          echo "OAFLIX launcher resources packaged into release APK."
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ github.event.inputs.version_name || '1.3.32' }}
-          name: OAFLIX v${{ github.event.inputs.version_name || '1.3.32' }}
+          tag_name: v${{ github.event.inputs.version_name || '1.3.33' }}
+          name: OAFLIX v${{ github.event.inputs.version_name || '1.3.33' }}
           generate_release_notes: true
           files: android/app/build/outputs/apk/release/app-release.apk
         env:
@@ -98,7 +103,7 @@ jobs:
 
       - name: Publish latest update manifest
         env:
-          RELEASE_VERSION: ${{ github.event.inputs.version_name || '1.3.31' }}
+          RELEASE_VERSION: ${{ github.event.inputs.version_name || '1.3.33' }}
         run: |
           cat > update.json <<EOF
           {
