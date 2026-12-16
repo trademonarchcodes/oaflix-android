@@ -280,6 +280,8 @@ class MainActivity : ComponentActivity() {
             var playingBrandIntro by remember { mutableStateOf(false) }
             var playingIntro by remember { mutableStateOf(false) }
             var resolvedPlaybackUrl by remember { mutableStateOf<String?>(null) }
+            var resolvedBrandIntroUrl by remember { mutableStateOf<String?>(null) }
+            var resolvedCreatorIntroUrl by remember { mutableStateOf<String?>(null) }
             var resolvedSubtitleUrl by remember { mutableStateOf<String?>(null) }
             var resolvedSubtitleLabel by remember { mutableStateOf("Subtitles") }
             var resolvedSubtitleLanguage by remember { mutableStateOf("en") }
@@ -477,8 +479,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(selected?.id, playingTrailer, playingBrandIntro, playingIntro, playerQuality, subtitleSelection, audioSelection, isPlayerOpen) {
+            LaunchedEffect(selected?.id, playingTrailer, playerQuality, subtitleSelection, audioSelection) {
                 resolvedPlaybackUrl = null
+                resolvedBrandIntroUrl = null
+                resolvedCreatorIntroUrl = null
                 resolvedSubtitleUrl = null
                 val movie = selected ?: return@LaunchedEffect
                 val qualityPreference = playerQuality
@@ -492,33 +496,46 @@ class MainActivity : ComponentActivity() {
                         if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true) 1080 else 720
                     }
                 }
-                val rendition = if (playingTrailer || playingBrandIntro || playingIntro) null else movie.playbackSources
+                val rendition = movie.playbackSources
                     .filter { it.path.isNotBlank() && it.height > 0 && it.height <= maxHeight }
                     .maxByOrNull { it.height }
                     ?: movie.playbackSources.filter { it.path.isNotBlank() }.minByOrNull { it.height }
-                val selectedAudioTrack = if (playingTrailer || playingBrandIntro || playingIntro) null else movie.audioTracks.firstOrNull { it.path == audioSelection }
-                val path = when { playingTrailer -> movie.trailerPath; playingBrandIntro -> movie.brandIntroVideoPath; playingIntro -> movie.introVideoPath; else -> selectedAudioTrack?.path ?: rendition?.path ?: movie.videoPath }
-                val subtitleTrack = if (playingTrailer || playingBrandIntro || playingIntro || subtitleSelection == "off") null else if (subtitleSelection == "auto") movie.subtitles.firstOrNull { it.language.substringBefore("-").equals(java.util.Locale.getDefault().language, true) } else movie.subtitles.firstOrNull { it.path == subtitleSelection }
-                if (!path.isNullOrBlank()) {
-                    try {
-                        val urls = withContext(Dispatchers.IO) {
-                            api.signedMediaUrl(path) to subtitleTrack?.path?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) }
+                val selectedAudioTrack = movie.audioTracks.firstOrNull { it.path == audioSelection }
+                val featurePath = if (playingTrailer) movie.trailerPath else selectedAudioTrack?.path ?: rendition?.path ?: movie.videoPath
+                val subtitleTrack = if (playingTrailer || subtitleSelection == "off") null else if (subtitleSelection == "auto") movie.subtitles.firstOrNull { it.language.substringBefore("-").equals(java.util.Locale.getDefault().language, true) } else movie.subtitles.firstOrNull { it.path == subtitleSelection }
+                try {
+                    val urls = withContext(Dispatchers.IO) {
+                        val feature = if (playingTrailer) {
+                            featurePath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) }
+                        } else {
+                            offlineUris[movie.id]?.toString()
+                                ?: featurePath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) }
                         }
-                        if (selected?.id == movie.id) {
-                            resolvedPlaybackUrl = urls.first
-                            resolvedSubtitleUrl = urls.second
-                            if (subtitleTrack != null) {
-                                resolvedSubtitleLabel = subtitleTrack.label
-                                resolvedSubtitleLanguage = subtitleTrack.language
-                            }
+                        val brand = if (!playingTrailer) movie.brandIntroVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
+                        val creator = if (!playingTrailer) movie.introVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
+                        val subtitle = subtitleTrack?.path?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) }
+                        listOf(feature, brand, creator, subtitle)
+                    }
+                    if (selected?.id == movie.id) {
+                        resolvedPlaybackUrl = urls[0]
+                        resolvedBrandIntroUrl = urls[1]
+                        resolvedCreatorIntroUrl = urls[2]
+                        resolvedSubtitleUrl = urls[3]
+                        if (subtitleTrack != null) {
+                            resolvedSubtitleLabel = subtitleTrack.label
+                            resolvedSubtitleLanguage = subtitleTrack.language
                         }
-                    } catch (e: Exception) {
-                        featureMessage = if (playingBrandIntro) {
+                        if (urls[0].isNullOrBlank()) {
+                            featureMessage = "Could not prepare this video. Please try again."
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (selected?.id == movie.id) {
+                        featureMessage = if (!playingTrailer && !movie.brandIntroVideoPath.isNullOrBlank()) {
                             "The OAFLIX opening could not be loaded. Check your connection and tap Play to try again."
                         } else {
                             "Could not prepare this video. Please try again."
                         }
-                        if (playingIntro) playingIntro = false
                     }
                 }
             }
@@ -613,13 +630,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val videoUrl = selected?.let { movie ->
-                when {
-                    playingTrailer -> resolvedPlaybackUrl ?: movie.trailer
-                    playingBrandIntro || playingIntro -> resolvedPlaybackUrl
-                    else -> offlineUris[movie.id]?.toString() ?: resolvedPlaybackUrl ?: movie.video
-                }
-            }
             val playbackQuality = playerQuality
             val nextPlayableContent = selected?.let { current -> when (current.contentType) {
                 "movie" -> movies.filter { it.contentType == "movie_part" && it.parentContentId == current.id && it.isAvailable }.sortedBy { it.partNumber ?: 0 }.firstOrNull()
@@ -642,8 +652,8 @@ class MainActivity : ComponentActivity() {
                 "series" -> movies.filter { it.contentType == "episode" && it.parentContentId == current.id && it.isAvailable }.sortedWith(compareBy<Movie> { it.seasonNumber ?: 0 }.thenBy { it.episodeNumber ?: 0 }).firstOrNull()
                 else -> null
             } }
-            val player = remember(videoUrl, playbackQuality, resolvedSubtitleUrl) {
-                if (videoUrl.isNullOrBlank()) null else {
+            val player = remember(selected?.id, playbackQuality) {
+                if (selected == null) null else {
                     val selector = DefaultTrackSelector(this@MainActivity)
                     val maxBitrate = when (playbackQuality) {
                         "Data Saver" -> 1_000_000
@@ -658,24 +668,36 @@ class MainActivity : ComponentActivity() {
                     ExoPlayer.Builder(this@MainActivity)
                         .setTrackSelector(selector)
                         .setLoadControl(loadControl)
-                        .build().apply {
-                        val item = MediaItem.Builder().setUri(videoUrl).apply {
-                            if (!playingTrailer && !playingBrandIntro && !playingIntro && !resolvedSubtitleUrl.isNullOrBlank()) {
-                                setSubtitleConfigurations(listOf(
-                                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(resolvedSubtitleUrl))
-                                        .setMimeType(androidx.media3.common.MimeTypes.TEXT_VTT)
-                                        .setLanguage(resolvedSubtitleLanguage)
-                                        .setLabel(resolvedSubtitleLabel)
-                                        .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT)
-                                        .build()
-                                ))
-                            }
-                        }.build()
-                        setMediaItem(item)
-                        prepare()
-                        playWhenReady = false
-                    }
+                        .build()
                 }
+            }
+            LaunchedEffect(player, selected?.id, playingTrailer, resolvedPlaybackUrl, resolvedBrandIntroUrl, resolvedCreatorIntroUrl, resolvedSubtitleUrl) {
+                val activePlayer = player ?: return@LaunchedEffect
+                val featureUrl = resolvedPlaybackUrl
+                if (featureUrl.isNullOrBlank()) return@LaunchedEffect
+                val items = mutableListOf<MediaItem>()
+                if (!playingTrailer && !resolvedBrandIntroUrl.isNullOrBlank()) {
+                    items += MediaItem.Builder().setMediaId("oaflix-brand-intro").setUri(resolvedBrandIntroUrl).build()
+                }
+                if (!playingTrailer && !resolvedCreatorIntroUrl.isNullOrBlank()) {
+                    items += MediaItem.Builder().setMediaId("oaflix-creator-intro").setUri(resolvedCreatorIntroUrl).build()
+                }
+                val featureItem = MediaItem.Builder().setMediaId(if (playingTrailer) "oaflix-trailer" else "oaflix-feature").setUri(featureUrl).apply {
+                    if (!playingTrailer && !resolvedSubtitleUrl.isNullOrBlank()) {
+                        setSubtitleConfigurations(listOf(
+                            MediaItem.SubtitleConfiguration.Builder(Uri.parse(resolvedSubtitleUrl))
+                                .setMimeType(androidx.media3.common.MimeTypes.TEXT_VTT)
+                                .setLanguage(resolvedSubtitleLanguage)
+                                .setLabel(resolvedSubtitleLabel)
+                                .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT)
+                                .build()
+                        ))
+                    }
+                }.build()
+                items += featureItem
+                activePlayer.setMediaItems(items, true)
+                activePlayer.prepare()
+                activePlayer.playWhenReady = isPlayerOpen
             }
             fun closePlayerAndSave() {
                 val active = player
@@ -721,7 +743,7 @@ class MainActivity : ComponentActivity() {
                 if (!isPlayerOpen) player?.pause()
                 else if (watchProgressLoaded && (playingTrailer || playingBrandIntro || playingIntro)) player?.play()
             }
-            DisposableEffect(player, selected?.id, playingTrailer, playingBrandIntro, playingIntro) {
+            DisposableEffect(player, selected?.id) {
                 val activeId = selected?.id
                 val isFeaturePlayback = !playingTrailer && !playingBrandIntro && !playingIntro
                 onDispose {
@@ -737,38 +759,34 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            DisposableEffect(player, selected?.id, isPlayerOpen, autoPlayNext, nextPlayableContent, playingBrandIntro, playingIntro) {
+            DisposableEffect(player, selected?.id, isPlayerOpen, autoPlayNext, nextPlayableContent) {
+                val activePlayer = player
                 val listener = object : androidx.media3.common.Player.Listener {
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        when (mediaItem?.mediaId) {
+                            "oaflix-brand-intro" -> { playingBrandIntro = true; playingIntro = false }
+                            "oaflix-creator-intro" -> { playingBrandIntro = false; playingIntro = true }
+                            "oaflix-feature", "oaflix-trailer" -> { playingBrandIntro = false; playingIntro = false }
+                        }
+                    }
                     override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == androidx.media3.common.Player.STATE_ENDED && playingBrandIntro) {
-                            playingBrandIntro = false
-                            playingIntro = selected?.introVideoPath?.isNotBlank() == true
-                            return
-                        }
-                        if (playbackState == androidx.media3.common.Player.STATE_ENDED && playingIntro) {
-                            playingIntro = false
-                            return
-                        }
                         if (playbackState == androidx.media3.common.Player.STATE_ENDED && isPlayerOpen && autoPlayNext && nextPlayableContent != null) {
                             selected = nextPlayableContent
                             playingTrailer = false
                         }
                     }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        if (playingBrandIntro) {
-                            // Never bypass the mandatory platform opening. Leave it selected so Play retries it.
+                        val failedIntro = activePlayer?.currentMediaItem?.mediaId in setOf("oaflix-brand-intro", "oaflix-creator-intro")
+                        if (failedIntro) {
                             featureMessage = "The OAFLIX opening could not be played. Check your connection and tap Play to retry."
-                            isPlayerOpen = false
-                        } else if (playingIntro) {
-                            playingIntro = false
                         } else {
                             featureMessage = "Playback could not continue. Check your connection and tap Resume to retry."
-                            isPlayerOpen = false
                         }
+                        isPlayerOpen = false
                     }
                 }
-                player?.addListener(listener)
-                onDispose { player?.removeListener(listener) }
+                activePlayer?.addListener(listener)
+                onDispose { activePlayer?.removeListener(listener) }
             }
             DisposableEffect(isPlayerOpen) {
                 isFullscreenPlaybackActive = isPlayerOpen
