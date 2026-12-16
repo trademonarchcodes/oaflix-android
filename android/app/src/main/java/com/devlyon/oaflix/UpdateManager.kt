@@ -40,8 +40,8 @@ class UpdateManager(
     private fun status(value: String, state: UpdateState) =
         main.post { onStatus(value, state) }
 
-    fun checkForUpdates() {
-        if (availableRelease != null) {
+    fun checkForUpdates(forceRefresh: Boolean = false) {
+        if (!forceRefresh && availableRelease != null) {
             status("OAFLIX ${availableRelease!!.version} is available. Tap UPDATE to install it.", UpdateState.AVAILABLE)
             return
         }
@@ -51,6 +51,8 @@ class UpdateManager(
                 val request = Request.Builder().url(BuildConfig.UPDATE_MANIFEST_URL)
                     .header("Accept", "application/vnd.github+json")
                     .header("User-Agent", "OAFLIX-Android-Updater")
+                    .header("Cache-Control", "no-cache, no-store")
+                    .header("Pragma", "no-cache")
                     .build()
                 val release = http.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) error("Could not check the OAFLIX update manifest (HTTP ${response.code}). Please try again.")
