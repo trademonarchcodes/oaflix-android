@@ -155,6 +155,13 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val api by lazy { OaflixApi(this) }
+    private var pendingPushMovieId by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingPushMovieId = intent.getStringExtra("push_movie_id")
+    }
 
     private fun showReleaseSystemNotification(item: ViewerNotification) {
         if (!getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).getBoolean("notify_releases", true)) return
@@ -202,6 +209,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingPushMovieId = intent?.getStringExtra("push_movie_id")
         createNotificationChannels()
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
@@ -222,6 +230,11 @@ class MainActivity : ComponentActivity() {
                     ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     delay(900)
                     releaseNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                if (signedIn) {
+                    com.google.firebase.messaging.FirebaseMessaging.getInstance().token.addOnSuccessListener { fcmToken ->
+                        lifecycleScope.launch(Dispatchers.IO) { runCatching { api.registerPushToken(fcmToken) } }
+                    }
                 }
             }
             var showLaunchIntro by remember { mutableStateOf(true) }
@@ -259,6 +272,23 @@ class MainActivity : ComponentActivity() {
             var playerVolume by remember { mutableFloatStateOf((audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)).coerceIn(0f, 1f)) }
             var query by remember { mutableStateOf("") }
             var selectedTab by remember { mutableStateOf("Home") }
+            LaunchedEffect(pendingPushMovieId, movies) {
+                val pushMovieId = pendingPushMovieId
+                if (!pushMovieId.isNullOrBlank() && movies.isNotEmpty()) {
+                    movies.firstOrNull { it.id == pushMovieId }?.let { movie ->
+                        selected = movie
+                        selectedTab = "Home"
+                        playingTrailer = false
+                        playingBrandIntro = false
+                        playingIntro = false
+                    }
+                    val notificationId = intent?.getStringExtra("push_notification_id")
+                    if (!notificationId.isNullOrBlank()) {
+                        runCatching { withContext(Dispatchers.IO) { api.markReleaseNotificationRead(notificationId) } }
+                    }
+                    pendingPushMovieId = null
+                }
+            }
             var showSignOutDialog by remember { mutableStateOf(false) }
             val screenBackStack = remember { mutableStateListOf<String>() }
             fun navigateTo(screen: String) {
@@ -1069,7 +1099,9 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
                                         )
-                                        "Notification Preferences" -> NotificationSettingsScreen()
+                                        "Notification Preferences" -> NotificationSettingsScreen { category, enabled ->
+                                            lifecycleScope.launch(Dispatchers.IO) { runCatching { api.setPushPreference(category, enabled) } }
+                                        }
                                         else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie -> selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = "" }, { movie ->
                                             val next = movie.id !in likedIds
                                             lifecycleScope.launch {
@@ -2264,7 +2296,7 @@ private fun NotificationInboxScreen(notifications: List<ViewerNotification>, onR
 }
 
 @Composable
-private fun NotificationSettingsScreen() {
+private fun NotificationSettingsScreen(onPreferenceChanged: (String, Boolean) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("oaflix_viewer_settings", android.content.Context.MODE_PRIVATE) }
     var releases by remember { mutableStateOf(prefs.getBoolean("notify_releases", true)) }
@@ -2275,9 +2307,9 @@ private fun NotificationSettingsScreen() {
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("Notifications", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
         Text("Choose what OAFLIX is allowed to notify you about.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
-        SettingToggle("New releases", "Updates when new titles are announced.", releases) { releases = it; prefs.edit().putBoolean("notify_releases", it).apply() }
-        SettingToggle("Account & app updates", "Important account and app information.", account) { account = it; prefs.edit().putBoolean("notify_account", it).apply() }
-        SettingToggle("Download alerts", "When an offline download finishes or fails.", downloadAlerts) { downloadAlerts = it; prefs.edit().putBoolean("notify_downloads", it).apply() }
+        SettingToggle("New releases", "Updates when new titles are announced.", releases) { releases = it; prefs.edit().putBoolean("notify_releases", it).apply(); onPreferenceChanged("new_releases", it) }
+        SettingToggle("Account & app updates", "Important account and app information.", account) { account = it; prefs.edit().putBoolean("notify_account", it).apply(); onPreferenceChanged("account", it) }
+        SettingToggle("Download alerts", "When an offline download finishes or fails.", downloadAlerts) { downloadAlerts = it; prefs.edit().putBoolean("notify_downloads", it).apply(); onPreferenceChanged("downloads", it) }
         Text(if (allowed) "Android notifications are allowed." else "Android notifications are blocked or not yet allowed.", color = if (allowed) Color(0xFF7BD88F) else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 18.dp))
         Button(onClick = {
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -2286,7 +2318,7 @@ private fun NotificationSettingsScreen() {
             Text(if (allowed) "MANAGE ANDROID NOTIFICATIONS" else "ALLOW NOTIFICATIONS")
         }
         Text("Notification sound is controlled by Android's OAFLIX notification channel. Use Android settings above to enable, mute or change the sound. Sound has no separate runtime permission.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
-        Text("These preferences are saved locally. Actual push alerts require the OAFLIX notification service to be connected.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 14.dp))
+        Text("Your preferences are synced to your OAFLIX account and apply to push alerts on all your registered Viewer devices.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 14.dp))
     }
 }
 
