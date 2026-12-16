@@ -359,13 +359,13 @@ class OaflixApi(context: Context) {
         }.toMap()
     }
 
-    fun recordMovieDownload(movieId: String) {
+    fun recordMovieDownload(movieId: String, downloadId: Long) {
         val token = validAccessToken()
         val userId = currentUserId(token)
-        val body = gson.toJson(mapOf("user_id" to userId, "movie_id" to movieId))
+        val body = gson.toJson(mapOf("user_id" to userId, "movie_id" to movieId, "download_id" to downloadId))
             .toRequestBody("application/json".toMediaType())
-        execute(request("/rest/v1/movie_downloads", token).post(body)
-            .header("Prefer", "return=minimal").build())
+        execute(request("/rest/v1/movie_downloads?on_conflict=user_id,download_id", token).post(body)
+            .header("Prefer", "resolution=ignore-duplicates,return=minimal").build())
     }
 
     fun submitViewerFeedback(category: String, subject: String, message: String) {
