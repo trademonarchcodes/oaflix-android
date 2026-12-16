@@ -230,6 +230,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingPushMovieId = intent?.getStringExtra("push_movie_id")
+        pendingAppUpdateOpen = intent?.getBooleanExtra("open_app_updates", false) ?: false
+        AppUpdateCheckWorker.schedule(this)
         createNotificationChannels()
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
