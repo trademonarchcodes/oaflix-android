@@ -479,7 +479,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(selected?.id, playingTrailer, playerQuality, subtitleSelection, audioSelection) {
+            LaunchedEffect(selected?.id, playingTrailer, playerQuality, subtitleSelection, audioSelection, offlineUris[selected?.id]) {
                 resolvedPlaybackUrl = null
                 resolvedBrandIntroUrl = null
                 resolvedCreatorIntroUrl = null
