@@ -336,11 +336,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
             fun refreshViewerData() {
-                if (busy) return
+                if (busy) {
+                    featureMessage = "Please wait while OAFLIX finishes the current task."
+                    return
+                }
                 lifecycleScope.launch {
                     busy = true
                     error = ""
-                    featureMessage = ""
+                    featureMessage = "Refreshing OAFLIX…"
                     try {
                         val refreshedMovies = withContext(Dispatchers.IO) { api.movies() }
                         val refreshedLikes = withContext(Dispatchers.IO) { api.likedMovieIds() }
@@ -1263,8 +1266,13 @@ private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: (
         }
         Text(title, color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f), maxLines = 1)
-        TextButton(onClick = onRefresh, enabled = !refreshing) {
-            Text(if (refreshing) "…" else "↻", color = Accent, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        IconButton(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.size(44.dp)) {
+            Text(
+                if (refreshing) "…" else "↻",
+                color = Accent,
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
         IconButton(onClick = onDownloads) { Icon(Icons.Filled.Download, contentDescription = "Downloads", tint = White) }
         IconButton(onClick = onNotifications) {
