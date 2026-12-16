@@ -1120,13 +1120,22 @@ class MainActivity : ComponentActivity() {
                                         "Notification Preferences" -> NotificationSettingsScreen { category, enabled ->
                                             lifecycleScope.launch(Dispatchers.IO) { runCatching { api.setPushPreference(category, enabled) } }
                                         }
-                                        else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, busy, error, { selected = it }, { movie -> selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = "" }, { movie ->
+                                        else -> HomeScreen(movies, movies.filter { it.id in watchPositions.keys }, watchPositions, movies.filter { it.id in likedIds }, reminderIds, busy, error, { selected = it }, { movie -> selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = "" }, { movie ->
                                             val next = movie.id !in likedIds
                                             lifecycleScope.launch {
                                                 try {
                                                     withContext(Dispatchers.IO) { api.setMovieLiked(movie.id, next) }
                                                     likedIds = if (next) likedIds + movie.id else likedIds - movie.id
                                                 } catch (e: Exception) { featureMessage = e.message ?: "Could not update My List." }
+                                            }
+                                        }, { movie ->
+                                            val next = movie.id !in reminderIds
+                                            lifecycleScope.launch {
+                                                try {
+                                                    withContext(Dispatchers.IO) { api.setMovieReminder(movie.id, next) }
+                                                    reminderIds = if (next) reminderIds + movie.id else reminderIds - movie.id
+                                                    featureMessage = if (next) "Release reminder saved." else "Release reminder cancelled."
+                                                } catch (e: Exception) { featureMessage = e.message ?: "Could not update your reminder." }
                                             }
                                         }, { selectedTab = "Discover" }, { selectedTab = "Shorts" })
                                     }
