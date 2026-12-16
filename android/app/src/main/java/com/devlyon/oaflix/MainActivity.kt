@@ -922,12 +922,11 @@ class MainActivity : ComponentActivity() {
                             movieParts = movieParts,
                             onOpenContent = { selected = it; playingTrailer = false; isPlayerOpen = it.contentType != "series" },
                             onPlay = {
-                                val resumeAt = watchPositions[selectedMovie.id] ?: 0L
                                 player?.apply {
                                     if (playerError != null || playbackState == androidx.media3.common.Player.STATE_IDLE || playbackState == androidx.media3.common.Player.STATE_ENDED) prepare()
-                                    if (resumeAt > 0L) seekTo(resumeAt)
                                     play()
                                 }
+                                // Resume position is applied only after the opening playlist reaches the feature item.
                                 isPlayerOpen = true
                                 featureMessage = ""
                             },
