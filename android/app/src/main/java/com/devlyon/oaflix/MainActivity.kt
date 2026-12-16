@@ -335,6 +335,44 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            fun refreshViewerData() {
+                if (busy) return
+                lifecycleScope.launch {
+                    busy = true
+                    error = ""
+                    featureMessage = ""
+                    try {
+                        val refreshedMovies = withContext(Dispatchers.IO) { api.movies() }
+                        val refreshedLikes = withContext(Dispatchers.IO) { api.likedMovieIds() }
+                        val refreshedReminders = withContext(Dispatchers.IO) { api.reminderMovieIds() }
+                        val refreshedProgress = withContext(Dispatchers.IO) { api.watchProgress() }
+                        val refreshedViewed = withContext(Dispatchers.IO) { api.viewedMovieIds() }
+                        val refreshedDates = withContext(Dispatchers.IO) { api.viewedMovieDates() }
+                        val refreshedDownloads = withContext(Dispatchers.IO) { offlineManager.list() }
+                        val refreshedNotifications = withContext(Dispatchers.IO) { api.releaseNotifications() }
+                        movies = refreshedMovies
+                        likedIds = refreshedLikes
+                        reminderIds = refreshedReminders
+                        watchPositions = refreshedProgress
+                        viewedIds = refreshedViewed
+                        viewedDates = refreshedDates
+                        offlineEntries = refreshedDownloads
+                        refreshedNotifications.forEach { remote ->
+                            val index = viewerNotifications.indexOfFirst { it.id == remote.id }
+                            if (index < 0) viewerNotifications.add(0, remote)
+                            else viewerNotifications[index] = remote
+                        }
+                        persistViewerNotifications()
+                        watchProgressLoaded = true
+                        featureMessage = "OAFLIX is up to date."
+                    } catch (e: Exception) {
+                        error = e.message ?: "We couldn't refresh OAFLIX. Please try again."
+                        featureMessage = error
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
             LaunchedEffect(signedIn) {
                 if (!signedIn) return@LaunchedEffect
                 while (true) {
@@ -873,6 +911,8 @@ class MainActivity : ComponentActivity() {
                                         onDownloads = { navigateTo("Downloads") },
                                         onNotifications = { navigateTo("Notification Inbox") },
                                         unreadNotifications = viewerNotifications.count { !it.read },
+                                        refreshing = busy,
+                                        onRefresh = { refreshViewerData() },
                                         onBack = if (selectedTab in listOf("Account", "History", "App Updates", "App Settings", "Help", "Notification Inbox", "Notification Preferences", "Edit Profile", "Viewer Feedback", "Become a Creator")) ({ goBack() }) else null
                                     )
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -904,12 +944,7 @@ class MainActivity : ComponentActivity() {
                                             selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = ""
                                         }
                                         "Discover" -> DiscoverScreen(movies, query, { query = it }, { selected = it }, {
-                                             lifecycleScope.launch {
-                                                 busy = true
-                                                 try { movies = withContext(Dispatchers.IO) { api.movies() }; error = "" }
-                                                 catch (e: Exception) { error = e.message ?: "Could not refresh the catalogue." }
-                                                 busy = false
-                                             }
+                                             refreshViewerData()
                                          }, busy)
                                         "My List" -> MovieCollectionScreen(
                                             "My List", movies.filter { it.id in likedIds },
@@ -1215,7 +1250,7 @@ private fun AuthScreen(
 }
 
 @Composable
-private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: () -> Unit, unreadNotifications: Int = 0, onBack: (() -> Unit)? = null) {
+private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: () -> Unit, unreadNotifications: Int = 0, refreshing: Boolean = false, onRefresh: () -> Unit = {}, onBack: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().background(Ink).padding(start = 18.dp, end = 18.dp, top = 13.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1228,6 +1263,9 @@ private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: (
         }
         Text(title, color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f), maxLines = 1)
+        TextButton(onClick = onRefresh, enabled = !refreshing) {
+            Text(if (refreshing) "…" else "↻", color = Accent, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        }
         IconButton(onClick = onDownloads) { Icon(Icons.Filled.Download, contentDescription = "Downloads", tint = White) }
         IconButton(onClick = onNotifications) {
             Box {
