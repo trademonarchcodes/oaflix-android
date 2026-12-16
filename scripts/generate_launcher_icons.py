@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Android launcher fallbacks from the repository's original OAFLIX logo."""
+"""Generate Android launcher assets from the exact OAFLIX artwork in drawable/oaflix_logo.png."""
 from pathlib import Path
 from PIL import Image
 
@@ -8,27 +8,41 @@ SOURCE = ROOT / "drawable/oaflix_logo.png"
 SIZES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 
 
-def make_icon(size: int) -> Image.Image:
+def load_logo() -> Image.Image:
+    if not SOURCE.is_file():
+        raise FileNotFoundError(f"Original OAFLIX logo not found: {SOURCE}")
     with Image.open(SOURCE) as original:
-        logo = original.convert("RGBA")
+        return original.convert("RGBA")
 
-    # Preserve the supplied logo artwork and aspect ratio; never redraw or recolor it.
-    canvas = Image.new("RGBA", (size, size), (8, 8, 8, 255))
-    max_logo = int(size * 0.82)
-    logo.thumbnail((max_logo, max_logo), Image.Resampling.LANCZOS)
-    x = (size - logo.width) // 2
-    y = (size - logo.height) // 2
-    canvas.alpha_composite(logo, (x, y))
-    return canvas.convert("RGB")
+
+def contain(image: Image.Image, size: int, fraction: float) -> Image.Image:
+    """Scale without distortion or cropping, then centre on a square transparent canvas."""
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    logo = image.copy()
+    max_side = int(size * fraction)
+    logo.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+    canvas.alpha_composite(logo, ((size - logo.width) // 2, (size - logo.height) // 2))
+    return canvas
 
 
 def main() -> None:
-    if not SOURCE.is_file():
-        raise FileNotFoundError(f"Original OAFLIX logo not found: {SOURCE}")
+    logo = load_logo()
+
+    # Adaptive icons are masked by Android. Keep the supplied rounded-square artwork
+    # inside the adaptive safe zone so the red outer corners and full O remain visible.
+    foreground_dir = ROOT / "drawable-nodpi"
+    foreground_dir.mkdir(parents=True, exist_ok=True)
+    contain(logo, 1024, 0.70).save(
+        foreground_dir / "oaflix_launcher_foreground.png", format="PNG", optimize=True
+    )
+
+    # Pre-26 launcher fallback: show the complete square artwork, without extra padding.
     for density, size in SIZES.items():
         folder = ROOT / f"mipmap-{density}"
         folder.mkdir(parents=True, exist_ok=True)
-        make_icon(size).save(folder / "ic_launcher.png", format="PNG", optimize=True)
+        contain(logo, size, 1.0).convert("RGB").save(
+            folder / "ic_launcher.png", format="PNG", optimize=True
+        )
 
 
 if __name__ == "__main__":
