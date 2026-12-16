@@ -508,7 +508,13 @@ class MainActivity : ComponentActivity() {
                         else -> Int.MAX_VALUE
                     }
                     selector.setParameters(selector.buildUponParameters().setMaxVideoBitrate(maxBitrate))
-                    ExoPlayer.Builder(this@MainActivity).setTrackSelector(selector).build().apply {
+                    val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                        .setBufferDurationsMs(15_000, 60_000, 1_500, 5_000)
+                        .build()
+                    ExoPlayer.Builder(this@MainActivity)
+                        .setTrackSelector(selector)
+                        .setLoadControl(loadControl)
+                        .build().apply {
                         val item = MediaItem.Builder().setUri(videoUrl).apply {
                             if (!playingTrailer && !playingBrandIntro && !playingIntro && !resolvedSubtitleUrl.isNullOrBlank()) {
                                 setSubtitleConfigurations(listOf(
@@ -605,8 +611,15 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        if (playingBrandIntro) { playingBrandIntro = false; playingIntro = selected?.introVideoPath?.isNotBlank() == true }
-                        else if (playingIntro) playingIntro = false
+                        if (playingBrandIntro) {
+                            playingBrandIntro = false
+                            playingIntro = selected?.introVideoPath?.isNotBlank() == true
+                        } else if (playingIntro) {
+                            playingIntro = false
+                        } else {
+                            featureMessage = "Playback could not continue: ${error.message ?: "network or video format issue"}. Tap Resume to retry."
+                            isPlayerOpen = false
+                        }
                     }
                 }
                 player?.addListener(listener)
@@ -743,8 +756,13 @@ class MainActivity : ComponentActivity() {
                             onOpenContent = { selected = it; playingTrailer = false; isPlayerOpen = it.contentType != "series" },
                             onPlay = {
                                 val resumeAt = watchPositions[selectedMovie.id] ?: 0L
-                                if (resumeAt > 0L) player?.seekTo(resumeAt)
+                                player?.apply {
+                                    if (resumeAt > 0L) seekTo(resumeAt)
+                                    prepare()
+                                    play()
+                                }
                                 isPlayerOpen = true
+                                featureMessage = ""
                             },
                             onToggleLike = {
                                 val target = selected!!
