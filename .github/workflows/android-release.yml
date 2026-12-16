@@ -62,7 +62,7 @@ jobs:
 
       - name: Generate raster launcher icon fallbacks
         run: |
-          python3 -m pip install --quiet cairosvg
+          python3 -m pip install --quiet cairosvg pillow
           python3 scripts/generate_launcher_icons.py
 
       - name: Build signed release APK
@@ -76,17 +76,54 @@ jobs:
           OAFLIX_VERSION_CODE: ${{ github.event.inputs.version_code || '43' }}
         run: gradle assembleRelease --no-daemon
 
-      - name: Verify APK contains readable launcher PNGs
+      - name: Verify APK contains the exact raster OAFLIX launcher icon
         run: |
           export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
           python3 - <<'PY'
+          import re
           import subprocess
-          apk = "android/app/build/outputs/apk/release/app-release.apk"
-          badging = subprocess.check_output(["aapt", "dump", "badging", apk], text=True)
+          import zipfile
+          from pathlib import Path
+          from PIL import Image
+
+          apk = Path("android/app/build/outputs/apk/release/app-release.apk")
+          badging = subprocess.check_output(["aapt", "dump", "badging", str(apk)], text=True)
           app_line = next((line for line in badging.splitlines() if line.startswith("application:")), "")
-          if "ic_launcher.png" not in app_line:
-              raise SystemExit("Manifest launcher did not resolve to the raster OAFLIX icon: " + app_line)
-          print("Verified manifest launcher resolves to the raster OAFLIX icon:", app_line)
+          match = re.search(r"icon='([^']+)'", app_line)
+          if not match:
+              raise SystemExit("APK manifest has no readable launcher icon entry: " + app_line)
+
+          # AAPT2 may assign a short compiled filename (for example res/9w.png).
+          # Verify the resolved APK asset itself, not its original source filename.
+          icon_path = match.group(1)
+          with zipfile.ZipFile(apk) as archive:
+              try:
+                  icon_bytes = archive.read(icon_path)
+              except KeyError:
+                  raise SystemExit("Resolved launcher icon is missing from APK: " + icon_path)
+
+          expected_files = sorted(Path("android/app/src/main/res").glob("mipmap-*/ic_launcher.png"))
+          if not expected_files:
+              raise SystemExit("Generated raster OAFLIX launcher source files are missing.")
+
+          from io import BytesIO
+          actual = Image.open(BytesIO(icon_bytes)).convert("RGBA")
+          actual_pixels = actual.tobytes()
+          matched = False
+          for expected_file in expected_files:
+              expected = Image.open(expected_file).convert("RGBA")
+              if actual.size == expected.size and actual_pixels == expected.tobytes():
+                  print("Resolved launcher matches generated OAFLIX raster:", expected_file)
+                  matched = True
+                  break
+
+          if not matched:
+              raise SystemExit(
+                  "APK launcher asset does not pixel-match any generated OAFLIX icon. "
+                  f"Resolved asset: {icon_path}, dimensions: {actual.size}"
+              )
+
+          print("Verified actual APK launcher asset:", icon_path, app_line)
           PY
 
       - name: Publish GitHub release
