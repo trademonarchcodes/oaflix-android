@@ -511,8 +511,22 @@ class MainActivity : ComponentActivity() {
             val playbackQuality = playerQuality
             val nextPlayableContent = selected?.let { current -> when (current.contentType) {
                 "movie" -> movies.filter { it.contentType == "movie_part" && it.parentContentId == current.id && it.isAvailable }.sortedBy { it.partNumber ?: 0 }.firstOrNull()
-                "episode" -> movies.filter { it.contentType == "episode" && it.parentContentId == current.parentContentId && it.isAvailable }.sortedWith(compareBy<Movie> { it.seasonNumber ?: 0 }.thenBy { it.episodeNumber ?: 0 }).let { items -> items.getOrNull(items.indexOfFirst { it.id == current.id } + 1) }
-                "movie_part" -> movies.filter { it.contentType == "movie_part" && it.parentContentId == current.parentContentId && it.isAvailable }.sortedBy { it.partNumber ?: 0 }.let { items -> items.getOrNull(items.indexOfFirst { it.id == current.id } + 1) }
+                "episode" -> movies.filter { it.contentType == "episode" && it.parentContentId == current.parentContentId && it.isAvailable }
+                    .sortedWith(compareBy<Movie> { it.seasonNumber ?: 0 }.thenBy { it.episodeNumber ?: 0 })
+                    .let { items ->
+                        val currentIndex = items.indexOfFirst { it.id == current.id }
+                        if (currentIndex >= 0) items.getOrNull(currentIndex + 1) else items.firstOrNull {
+                            val itemSeason = it.seasonNumber ?: 0
+                            val currentSeason = current.seasonNumber ?: 0
+                            itemSeason > currentSeason || (itemSeason == currentSeason && (it.episodeNumber ?: 0) > (current.episodeNumber ?: 0))
+                        }
+                    }
+                "movie_part" -> movies.filter { it.contentType == "movie_part" && it.parentContentId == current.parentContentId && it.isAvailable }
+                    .sortedBy { it.partNumber ?: 0 }
+                    .let { items ->
+                        val currentIndex = items.indexOfFirst { it.id == current.id }
+                        if (currentIndex >= 0) items.getOrNull(currentIndex + 1) else items.firstOrNull { (it.partNumber ?: 0) > (current.partNumber ?: 0) }
+                    }
                 "series" -> movies.filter { it.contentType == "episode" && it.parentContentId == current.id && it.isAvailable }.sortedWith(compareBy<Movie> { it.seasonNumber ?: 0 }.thenBy { it.episodeNumber ?: 0 }).firstOrNull()
                 else -> null
             } }
@@ -730,7 +744,10 @@ class MainActivity : ComponentActivity() {
                             },
                             playbackSpeed = playbackSpeed, onSpeed = { playbackSpeed = it },
                             hasNext = nextPlayableContent != null,
-                            nextLabel = nextPlayableContent?.let { if (it.contentType == "movie_part") "NEXT PART" else "NEXT EPISODE" } ?: "",
+                            nextLabel = nextPlayableContent?.let {
+                                if (it.contentType == "movie_part") "PART ${it.partNumber ?: 1}"
+                                else "S${it.seasonNumber ?: 1} · EP${it.episodeNumber ?: 1}"
+                            } ?: "",
                             autoPlayNext = autoPlayNext, onAutoPlayNext = { autoPlayNext = it },
                             locked = isPlayerLocked, onLock = { isPlayerLocked = !isPlayerLocked },
                             brightness = playerBrightness, onBrightness = { value ->
@@ -1932,7 +1949,7 @@ private fun FullscreenPlayerScreen(
                 Column {
                     Text(if (nextCountdownSeconds >= 0) "UP NEXT  ·  ${nextCountdownSeconds}s" else "UP NEXT",
                         color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                    Text("S${movie.seasonNumber ?: 1} · EP ${(movie.episodeNumber ?: 0) + 1}  〉  PLAY NOW",
+                    Text("${if (nextLabel.isBlank()) "NEXT EPISODE" else nextLabel}  〉  PLAY NOW",
                         color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 4.dp, bottom = 5.dp))
                 }
