@@ -1650,7 +1650,11 @@ private fun FullscreenPlayerScreen(
         }
         var seconds = 15
         nextCountdownSeconds = seconds
-        while (seconds > 0 && activePlayer.isPlaying && activePlayer.playbackState != androidx.media3.common.Player.STATE_ENDED) {
+        while (seconds > 0 && activePlayer.playbackState != androidx.media3.common.Player.STATE_ENDED) {
+            if (!activePlayer.isPlaying) {
+                delay(500)
+                continue
+            }
             delay(1_000)
             seconds -= 1
             nextCountdownSeconds = seconds
