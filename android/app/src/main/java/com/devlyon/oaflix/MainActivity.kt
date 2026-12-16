@@ -1306,7 +1306,7 @@ private fun HomeScreen(
                     }
                 }
             }
-        } else if (!busy) {
+        } else if (!busy && homepageTitles.isEmpty()) {
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp)
                     .clip(RoundedCornerShape(16.dp)).background(Panel).padding(22.dp)) {
@@ -1322,7 +1322,7 @@ private fun HomeScreen(
                         modifier = Modifier.clickable(onClick = onDiscover).padding(top = 18.dp))
                 }
             }
-        } else {
+        } else if (busy) {
             item {
                 Box(
                     Modifier.fillMaxWidth().height(330.dp).background(Color.Black),
