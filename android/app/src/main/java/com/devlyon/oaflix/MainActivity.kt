@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
     private val api by lazy { OaflixApi(this) }
 
     private fun showReleaseSystemNotification(item: ViewerNotification) {
-        if (!getSharedPreferences("oaflix_viewer_settings", Context.MODE_PRIVATE).getBoolean("notify_releases", true)) return
+        if (!getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).getBoolean("notify_releases", true)) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
