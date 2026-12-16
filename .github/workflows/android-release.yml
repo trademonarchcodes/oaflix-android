@@ -15,12 +15,12 @@ on:
       version_name:
         description: "Release version, for example 1.0.0"
         required: true
-        default: "1.3.36"
+        default: "1.3.37"
         type: string
       version_code:
         description: "Android version code (must increase for every release)"
         required: true
-        default: "48"
+        default: "49"
         type: string
 
 concurrency:
@@ -70,11 +70,11 @@ jobs:
       - name: Verify launcher resources
         run: |
           test -s android/app/src/main/res/drawable/oaflix_logo.png
-          test -s android/app/src/main/res/drawable-nodpi/oaflix_launcher_foreground.png
+          test -s android/app/src/main/res/drawable/ic_launcher_foreground.xml
           test -s android/app/src/main/res/drawable-nodpi/ic_stat_oaflix.png
           test -s android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
           grep -q 'android:label="OAFLIX"' android/app/src/main/AndroidManifest.xml
-          grep -q '@drawable/oaflix_launcher_foreground' android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          grep -q '@drawable/ic_launcher_foreground' android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
           for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             test -s "android/app/src/main/res/mipmap-$density/ic_launcher.png"
           done
@@ -86,8 +86,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          OAFLIX_VERSION_NAME: ${{ github.event.inputs.version_name || '1.3.36' }}
-          OAFLIX_VERSION_CODE: ${{ github.event.inputs.version_code || '48' }}
+          OAFLIX_VERSION_NAME: ${{ github.event.inputs.version_name || '1.3.37' }}
+          OAFLIX_VERSION_CODE: ${{ github.event.inputs.version_code || '49' }}
         run: gradle assembleRelease --no-daemon
 
       - name: Verify release APK
