@@ -745,17 +745,18 @@ class MainActivity : ComponentActivity() {
             }
             DisposableEffect(player, selected?.id) {
                 val activeId = selected?.id
-                val isFeaturePlayback = !playingTrailer && !playingBrandIntro && !playingIntro
+                val activePlayer = player
                 onDispose {
-                    // Persist only feature-film progress, never trailer timestamps.
-                    val position = if (isFeaturePlayback) player?.currentPosition ?: 0L else 0L
-                    val duration = if (isFeaturePlayback) player?.duration?.coerceAtLeast(0L) ?: 0L else 0L
+                    // Save progress only while the feature item is active, never for either opening or a trailer.
+                    val isFeaturePlayback = activePlayer?.currentMediaItem?.mediaId == "oaflix-feature"
+                    val position = if (isFeaturePlayback) activePlayer.currentPosition.coerceAtLeast(0L) else 0L
+                    val duration = if (isFeaturePlayback) activePlayer.duration.coerceAtLeast(0L) else 0L
                     if (activeId != null && position > 0L) {
                         lifecycleScope.launch {
                             withContext(Dispatchers.IO) { runCatching { api.saveWatchProgress(activeId, position, duration) } }
                         }
                     }
-                    player?.release()
+                    activePlayer?.release()
                 }
             }
 
