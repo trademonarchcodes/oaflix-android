@@ -1264,36 +1264,41 @@ private fun Sidebar(selected: String, avatarUrl: String, onSelect: (String) -> U
         }
         Text("YOUR ENTERTAINMENT UNIVERSE", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp,
             modifier = Modifier.padding(bottom = 24.dp))
-        (viewerTabs + listOf("App Updates")).forEach { tab ->
-            val active = selected == tab
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                .background(if (active) Color(0xFF303030) else Color.Transparent)
-                .clickable { onSelect(tab) }.padding(horizontal = 14.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (tab == "Profile" && avatarUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = avatarUrl,
-                        contentDescription = "Profile",
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.size(22.dp).clip(CircleShape)
-                    )
-                } else {
-                    Icon(if (tab == "App Updates") Icons.Filled.SystemUpdate else when (tab) {
-                        "Home" -> Icons.Filled.Home
-                        "Discover" -> Icons.Filled.Explore
-                        "My List" -> Icons.Filled.Favorite
-                        "Downloads" -> Icons.Filled.Download
-                        else -> Icons.Filled.Person
-                    }, contentDescription = tab, tint = if (active) White else Muted, modifier = Modifier.size(22.dp))
+        Column(
+            Modifier.weight(1f).fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            (viewerTabs + listOf("App Updates")).forEach { tab ->
+                val active = selected == tab
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .background(if (active) Color(0xFF303030) else Color.Transparent)
+                    .clickable { onSelect(tab) }.padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (tab == "Profile" && avatarUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = avatarUrl,
+                            contentDescription = "Profile",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.size(22.dp).clip(CircleShape)
+                        )
+                    } else {
+                        Icon(if (tab == "App Updates") Icons.Filled.SystemUpdate else when (tab) {
+                            "Home" -> Icons.Filled.Home
+                            "Discover" -> Icons.Filled.Explore
+                            "My List" -> Icons.Filled.Favorite
+                            "Downloads" -> Icons.Filled.Download
+                            else -> Icons.Filled.Person
+                        }, contentDescription = tab, tint = if (active) White else Muted, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(tab, color = if (active) White else Muted,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                 }
-                Spacer(Modifier.width(12.dp))
-                Text(tab, color = if (active) White else Muted,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
             }
-            Spacer(Modifier.height(5.dp))
         }
-        Spacer(Modifier.weight(1f))
-        Text("Developed by DEVLYON", color = Muted, fontSize = 10.sp)
+        Text("Developed by DEVLYON", color = Muted, fontSize = 10.sp,
+            modifier = Modifier.padding(top = 12.dp))
     }
 }
 
