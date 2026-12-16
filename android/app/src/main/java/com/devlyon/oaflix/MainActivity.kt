@@ -452,7 +452,7 @@ class MainActivity : ComponentActivity() {
                         }.build()
                         setMediaItem(item)
                         prepare()
-                        playWhenReady = isPlayerOpen
+                        playWhenReady = false
                     }
                 }
             }
@@ -476,12 +476,13 @@ class MainActivity : ComponentActivity() {
                 if (isPlayerOpen) { if (!isPlayerLocked) closePlayerAndSave() } else goBack()
             }
 
-            LaunchedEffect(player, selected?.id, playingTrailer, playingBrandIntro, playingIntro, watchProgressLoaded) {
+            LaunchedEffect(player, isPlayerOpen, selected?.id, playingTrailer, playingBrandIntro, playingIntro, watchProgressLoaded) {
                 val id = selected?.id
-                // Intro and trailer timestamps must never overwrite the feature's resume position.
+                // Resume from the saved position before playback begins.
                 if (!playingTrailer && !playingBrandIntro && !playingIntro && player != null && id != null && watchProgressLoaded) {
                     val resumeAt = watchPositions[id] ?: 0L
-                    if (resumeAt > 0L) player.seekTo(resumeAt)
+                    if (resumeAt > 0L && player.currentPosition < 1_000L) player.seekTo(resumeAt)
+                    if (isPlayerOpen) player.play() else player.pause()
                     while (player != null && id == selected?.id && !playingTrailer && !playingBrandIntro && !playingIntro) {
                         delay(15_000)
                         if (player.isPlaying) {
@@ -495,7 +496,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
             LaunchedEffect(player, playbackSpeed) { player?.setPlaybackSpeed(playbackSpeed) }
-            LaunchedEffect(player, isPlayerOpen) { if (isPlayerOpen) player?.play() else player?.pause() }
+            LaunchedEffect(player, isPlayerOpen, watchProgressLoaded, selected?.id) {
+                if (!isPlayerOpen) player?.pause()
+                else if (watchProgressLoaded && (playingTrailer || playingBrandIntro || playingIntro)) player?.play()
+            }
             DisposableEffect(player, selected?.id, playingTrailer, playingBrandIntro, playingIntro) {
                 val activeId = selected?.id
                 val isFeaturePlayback = !playingTrailer && !playingBrandIntro && !playingIntro
@@ -1119,11 +1123,12 @@ private fun HomeScreen(
     likedMovies: List<Movie>, busy: Boolean, error: String, onMovie: (Movie) -> Unit,
     onToggleLike: (Movie) -> Unit, onDiscover: () -> Unit
 ) {
-    val hero = movies.firstOrNull { it.featured } ?: movies.firstOrNull()
+    val homepageTitles = movies.filter { it.contentType == "movie" || it.contentType == "series" }
+    val hero = homepageTitles.firstOrNull { it.featured } ?: homepageTitles.firstOrNull()
     val cinematicTransition = rememberInfiniteTransition(label = "hero-cinematic-zoom")
     val heroZoom by cinematicTransition.animateFloat(
-        initialValue = 1f, targetValue = 1.055f,
-        animationSpec = infiniteRepeatable(animation = tween(18000, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
+        initialValue = 1f, targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(animation = tween(12000, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
         label = "heroZoom"
     )
     LazyColumn(
@@ -1233,12 +1238,12 @@ private fun HomeScreen(
             item { HomeSectionHeading("Continue Watching") }
             item { ContinueWatchingRail(continueWatching, positions, onMovie) }
         }
-        val recentlyAdded = movies.filter { it.id != hero?.id }.take(12)
+        val recentlyAdded = homepageTitles.filter { it.id != hero?.id }.take(12)
         if (recentlyAdded.isNotEmpty()) {
             item { HomeSectionHeading("Recently Added") }
             item { MovieRail(recentlyAdded, onMovie) }
         }
-        val featured = movies.filter { it.featured && it.id != hero?.id }
+        val featured = homepageTitles.filter { it.featured && it.id != hero?.id }
         if (featured.isNotEmpty()) {
             item { HomeSectionHeading("Featured on OAFLIX") }
             item { MovieRail(featured, onMovie) }
@@ -1559,6 +1564,8 @@ private fun FullscreenPlayerScreen(
     var showBrightness by remember { mutableStateOf(false) }
     var showVolume by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf("") }
+    var nextCountdownRemainingMs by remember(movie.id) { mutableLongStateOf(0L) }
+    var nextTriggeredForMovie by remember(movie.id) { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var isPlaying by remember(player) { mutableStateOf(player?.isPlaying == true) }
     var duration by remember(player) { mutableLongStateOf(player?.duration?.coerceAtLeast(0L) ?: 0L) }
@@ -1629,6 +1636,19 @@ private fun FullscreenPlayerScreen(
         }
         if (seconds <= 0 && activePlayer.isPlaying && hasNext && autoPlayNext) latestOnNext()
         nextCountdownSeconds = -1
+    }
+    LaunchedEffect(position, duration, hasNext, autoPlayNext, isPlaying, movie.id) {
+        val remaining = duration - position
+        if (hasNext && autoPlayNext && isPlaying && duration > 0L && remaining in 1L..20_000L && !nextTriggeredForMovie) {
+            nextCountdownRemainingMs = remaining
+            if (remaining <= 300L) {
+                nextTriggeredForMovie = true
+                nextCountdownRemainingMs = 0L
+                onNext()
+            }
+        } else if (!hasNext || !autoPlayNext || !isPlaying || remaining > 20_000L) {
+            nextCountdownRemainingMs = 0L
+        }
     }
     LaunchedEffect(isPlaying, controlsVisible) {
         if (isPlaying && controlsVisible && !locked) {
@@ -1742,7 +1762,7 @@ private fun FullscreenPlayerScreen(
                     Box { Text("${playbackSpeed}x", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { speedOpen = true }.padding(6.dp)); DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) { listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed -> DropdownMenuItem(text = { Text("${speed}x") }, onClick = { onSpeed(speed); speedOpen = false }) } } }
                     Spacer(Modifier.weight(1f))
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = autoPlayNext, onCheckedChange = onAutoPlayNext, colors = CheckboxDefaults.colors(checkedColor = Accent)); Text("AUTO NEXT", color = Color.White, fontSize = 9.sp) }
-                    if (hasNext) Text(if (nextLabel.isBlank()) "NEXT ›" else "$nextLabel  ›", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.clickable(onClick = onNext).padding(6.dp))
+                    if (hasNext) Text(if (nextLabel.isBlank()) "NEXT ›" else "$nextLabel  ›", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.clickable { if (!nextTriggeredForMovie) { nextTriggeredForMovie = true; onNext() } }.padding(6.dp))
                 }
             }
         }
@@ -1765,6 +1785,23 @@ private fun FullscreenPlayerScreen(
                     Text("S${movie.seasonNumber ?: 1} · EP ${(movie.episodeNumber ?: 0) + 1}  〉  PLAY NOW",
                         color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 4.dp, bottom = 5.dp))
+                }
+            }
+        }
+        if (!locked && hasNext && autoPlayNext && nextCountdownRemainingMs > 0L) {
+            val fill = ((20_000L - nextCountdownRemainingMs).toFloat() / 20_000f).coerceIn(0f, 1f)
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 104.dp)
+                    .widthIn(min = 190.dp, max = 240.dp)
+                    .clip(RoundedCornerShape(13.dp)).background(Color(0xE8101010))
+                    .clickable { if (!nextTriggeredForMovie) { nextTriggeredForMovie = true; onNext() } }
+                    .padding(12.dp)
+            ) {
+                Text("UP NEXT  ·  $nextLabel", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                Text("Starts in ${(nextCountdownRemainingMs / 1000L).coerceAtLeast(1L)}s  ·  PLAY NOW", color = Color(0xFFE9E9E9), fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
+                Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF555555))) {
+                    Box(Modifier.fillMaxWidth(fill).fillMaxHeight().background(Accent))
                 }
             }
         }
