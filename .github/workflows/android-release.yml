@@ -60,6 +60,11 @@ jobs:
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/oaflix-release.jks"
           test -s "$RUNNER_TEMP/oaflix-release.jks"
 
+      - name: Generate raster scan/install icon fallbacks from original artwork
+        run: |
+          python3 -m pip install --quiet cairosvg
+          python3 scripts/generate_launcher_icons.py
+
       - name: Build signed release APK
         working-directory: android
         env:
