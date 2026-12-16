@@ -1008,10 +1008,17 @@ class MainActivity : ComponentActivity() {
                                             notifications = viewerNotifications,
                                             onRead = ::markViewerNotificationRead,
                                             onMarkAllRead = {
-                                                viewerNotifications.indices.forEach { index ->
-                                                    viewerNotifications[index] = viewerNotifications[index].copy(read = true)
+                                                lifecycleScope.launch {
+                                                    try {
+                                                        withContext(Dispatchers.IO) { api.markAllReleaseNotificationsRead() }
+                                                        viewerNotifications.indices.forEach { index ->
+                                                            viewerNotifications[index] = viewerNotifications[index].copy(read = true)
+                                                        }
+                                                        persistViewerNotifications()
+                                                    } catch (e: Exception) {
+                                                        featureMessage = e.message ?: "Could not mark notifications as read."
+                                                    }
                                                 }
-                                                persistViewerNotifications()
                                             },
                                             onOpenUpdate = { id -> markViewerNotificationRead(id); navigateTo("App Updates") },
                                             onOpenMovie = { movieId ->
@@ -1228,7 +1235,7 @@ private fun HomeScreen(
     onToggleLike: (Movie) -> Unit, onDiscover: () -> Unit
 ) {
     val homepageTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.isAvailable }
-    val hero = homepageTitles.firstOrNull { it.featured } ?: homepageTitles.firstOrNull()
+    val hero = homepageTitles.firstOrNull { it.featured } ?: homepageTitles.firstOrNull { it.contentType == "movie" }
     val cinematicTransition = rememberInfiniteTransition(label = "hero-cinematic-zoom")
     val heroZoom by cinematicTransition.animateFloat(
         initialValue = 1.035f, targetValue = 1.17f,
