@@ -157,11 +157,30 @@ class MainActivity : ComponentActivity() {
     }
     private val api by lazy { OaflixApi(this) }
     private var pendingPushMovieId by mutableStateOf<String?>(null)
+    private var pendingAppUpdateOpen by mutableStateOf(false)
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingPushMovieId = intent.getStringExtra("push_movie_id")
+        pendingAppUpdateOpen = intent.getBooleanExtra("open_app_updates", false)
+    }
+
+    private fun showAppUpdateSystemNotification(version: String) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
+        val intent = android.content.Intent(this, MainActivity::class.java).apply {
+            flags = android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("open_app_updates", true)
+        }
+        val pending = android.app.PendingIntent.getActivity(this, 80340, intent, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(this, "oaflix_account")
+            .setSmallIcon(R.drawable.ic_stat_oaflix)
+            .setContentTitle("OAFLIX " + version + " update available")
+            .setContentText("A new official version is ready. Tap to review and update OAFLIX.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("A new official version is ready. Open App Updates in OAFLIX to download it."))
+            .setContentIntent(pending).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_DEFAULT).build()
+        runCatching { NotificationManagerCompat.from(this).notify(80340, notification) }
     }
 
     private fun showReleaseSystemNotification(item: ViewerNotification) {
@@ -404,19 +423,29 @@ class MainActivity : ComponentActivity() {
                 if (state == UpdateState.AVAILABLE) {
                     val version = message.substringAfter("OAFLIX ", "").substringBefore(" is available").takeIf { it.matches(Regex("[0-9]+(\\.[0-9]+)*")) }
                     if (!version.isNullOrBlank()) {
-                        val id = "app-update-$version"
+                        val id = "app-update-" + version
                         if (viewerNotifications.none { it.id == id }) {
-                            viewerNotifications.add(0, ViewerNotification(
-                                id, "OAFLIX $version is available",
-                                "A new version of OAFLIX is ready. Tap here to view the update and install it.",
-                                System.currentTimeMillis()
-                            ))
+                            viewerNotifications.add(0, ViewerNotification(id, "OAFLIX " + version + " is available",
+                                "A new version of OAFLIX is ready. Tap here to view the update and install it.", System.currentTimeMillis()))
                             persistViewerNotifications()
+                        }
+                        val updatePrefs = getSharedPreferences("oaflix_app_update_alerts", MODE_PRIVATE)
+                        if (updatePrefs.getString("last_notified_version", "") != version) {
+                            showAppUpdateSystemNotification(version)
+                            updatePrefs.edit().putString("last_notified_version", version).apply()
                         }
                     }
                 }
             } }
             DisposableEffect(Unit) { updater.register(); onDispose { updater.unregister() } }
+            LaunchedEffect(Unit) {
+                // Check immediately on launch, even before sign-in, then refresh periodically while the app is open.
+                updater.checkForUpdates()
+                while (true) { delay(4 * 60 * 60 * 1000L); updater.checkForUpdates() }
+            }
+            LaunchedEffect(pendingAppUpdateOpen) {
+                if (pendingAppUpdateOpen) { selectedTab = "App Updates"; pendingAppUpdateOpen = false }
+            }
 
             // Play the cinematic OAFLIX reveal on every cold app launch, regardless of auth state.
             LaunchedEffect(Unit) {
