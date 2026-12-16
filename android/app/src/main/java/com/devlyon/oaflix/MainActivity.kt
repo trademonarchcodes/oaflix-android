@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Help
@@ -143,7 +144,7 @@ data class PlaybackRendition(val label: String, val height: Int, val path: Strin
 data class ViewerSubtitle(val label: String, val language: String, val path: String)
 data class ViewerAudioTrack(val label: String, val language: String, val path: String)
 
-private val viewerTabs = listOf("Home", "Discover", "My List", "Downloads", "Profile")
+private val viewerTabs = listOf("Home", "Shorts", "Discover", "My List", "Downloads", "Profile")
 private val tabMarks = mapOf("Home" to "⌂", "Discover" to "⌕", "My List" to "♡", "Downloads" to "↓", "Profile" to "◉")
 
 class MainActivity : ComponentActivity() {
@@ -883,8 +884,11 @@ class MainActivity : ComponentActivity() {
                                                         likedIds = if (next) likedIds + movie.id else likedIds - movie.id
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not update My List." }
                                                 }
-                                            }, { selectedTab = "Discover" }
+                                            }, { selectedTab = "Discover" }, { selectedTab = "Shorts" }
                                         )
+                                        "Shorts" -> ShortsScreen(movies.filter { it.contentType == "short_clip" && it.isAvailable }, busy) { movie ->
+                                            selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = ""
+                                        }
                                         "Discover" -> DiscoverScreen(movies, query, { query = it }, { selected = it }, {
                                              lifecycleScope.launch {
                                                  busy = true
@@ -1240,6 +1244,7 @@ private fun FloatingViewerNavigation(selected: String, avatarUrl: String, onSele
                 } else {
                     Icon(when (tab) {
                         "Home" -> Icons.Filled.Home
+                        "Shorts" -> Icons.Filled.PlayArrow
                         "Discover" -> Icons.Filled.Explore
                         "My List" -> Icons.Filled.Favorite
                         "Downloads" -> Icons.Filled.Download
@@ -1285,6 +1290,7 @@ private fun Sidebar(selected: String, avatarUrl: String, onSelect: (String) -> U
                     } else {
                         Icon(if (tab == "App Updates") Icons.Filled.SystemUpdate else when (tab) {
                             "Home" -> Icons.Filled.Home
+                            "Shorts" -> Icons.Filled.PlayArrow
                             "Discover" -> Icons.Filled.Explore
                             "My List" -> Icons.Filled.Favorite
                             "Downloads" -> Icons.Filled.Download
@@ -1306,8 +1312,9 @@ private fun Sidebar(selected: String, avatarUrl: String, onSelect: (String) -> U
 private fun HomeScreen(
     movies: List<Movie>, continueWatching: List<Movie>, positions: Map<String, Long>,
     likedMovies: List<Movie>, busy: Boolean, error: String, onMovie: (Movie) -> Unit,
-    onResume: (Movie) -> Unit, onToggleLike: (Movie) -> Unit, onDiscover: () -> Unit
+    onResume: (Movie) -> Unit, onToggleLike: (Movie) -> Unit, onDiscover: () -> Unit, onShorts: () -> Unit
 ) {
+    val shortClips = movies.filter { it.contentType == "short_clip" && it.isAvailable }
     val homepageTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.isAvailable }
     val featuredTitles = homepageTitles.filter { it.featured }
     val featuredIds = featuredTitles.map { it.id }
@@ -1448,6 +1455,16 @@ private fun HomeScreen(
                 }
             }
         }
+        if (shortClips.isNotEmpty()) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(start = 19.dp, end = 19.dp, top = 22.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("OAFLIX SHORTS", color = White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = onShorts) { Text("VIEW ALL", color = Accent, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
+                }
+            }
+            item { MovieRail(shortClips.take(10), onMovie) }
+        }
         if (continueWatching.isNotEmpty()) {
             item { HomeSectionHeading("Continue Watching") }
             item { ContinueWatchingRail(continueWatching, positions, onMovie, onResume) }
@@ -1471,6 +1488,62 @@ private fun HomeScreen(
             Text("DEVELOPED BY DEVLYON", color = Muted.copy(alpha = 0.65f), fontSize = 8.sp,
                 letterSpacing = 1.sp, modifier = Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun ShortsScreen(clips: List<Movie>, busy: Boolean, onPlay: (Movie) -> Unit) {
+    if (clips.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("OAFLIX SHORTS", color = White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                Spacer(Modifier.height(10.dp))
+                Text(if (busy) "Loading short clips…" else "Short clips approved for release will appear here.", color = Muted,
+                    fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val pageHeight = maxHeight - 8.dp
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(clips, key = { it.id }) { clip ->
+                Box(
+                    Modifier.fillMaxWidth().height(pageHeight).clip(RoundedCornerShape(18.dp))
+                        .background(Panel).clickable { onPlay(clip) }
+                ) {
+                    AsyncImage(
+                        model = clip.backdrop ?: clip.poster,
+                        contentDescription = clip.title,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(listOf(Color(0x11000000), Color(0x33000000), Color(0xEE000000)))
+                    ))
+                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(22.dp)) {
+                        Text("OAFLIX  •  SHORTS", color = Color.White, fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
+                        Text(clip.title, color = White, fontSize = 26.sp, fontWeight = FontWeight.Black,
+                            maxLines = 2, modifier = Modifier.padding(top = 8.dp))
+                        clip.synopsis?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, color = Color(0xFFE0E0E0), fontSize = 12.sp, maxLines = 3,
+                                modifier = Modifier.padding(top = 7.dp))
+                        }
+                        Button(onClick = { onPlay(clip) }, modifier = Modifier.fillMaxWidth().padding(top = 15.dp).height(48.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent), shape = RoundedCornerShape(8.dp)) {
+                            Text("▶  WATCH CLIP", color = White, fontWeight = FontWeight.Bold)
+                        }
+                        Text("Swipe up for the next clip", color = Color(0xFFD0D0D0), fontSize = 10.sp,
+                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp))
+                    }
+                }
+            }
         }
     }
 }
