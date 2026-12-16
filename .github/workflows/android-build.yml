@@ -24,7 +24,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Generate launcher icons from the exact original OAFLIX logo
         run: |
-          python3 -m pip install --quiet pillow
+          python3 -m pip install --quiet pillow cairosvg
           python3 scripts/generate_launcher_icons.py
       - name: Verify launcher resources
         run: |
