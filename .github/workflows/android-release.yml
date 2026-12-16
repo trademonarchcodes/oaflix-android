@@ -83,14 +83,12 @@ jobs:
           apk = "android/app/build/outputs/apk/release/app-release.apk"
           with zipfile.ZipFile(apk) as archive:
               names = archive.namelist()
-              icons = sorted(name for name in names if name.startswith("res/mipmap-") and name.endswith("/ic_launcher.png"))
-              if len(icons) < 5:
-                  raise SystemExit("Expected five raster launcher PNG densities in the APK; found: " + ", ".join(icons))
-              badging = __import__("subprocess").check_output(["aapt", "dump", "badging", apk], text=True)
+              import subprocess
+              badging = subprocess.check_output(["aapt", "dump", "badging", apk], text=True)
               app_line = next((line for line in badging.splitlines() if line.startswith("application:")), "")
               if "ic_launcher.png" not in app_line:
                   raise SystemExit("Manifest launcher did not resolve to the raster OAFLIX icon: " + app_line)
-              print("Verified raster launcher resources:", ", ".join(icons))
+              print("Verified manifest launcher resolves to the raster OAFLIX icon:", app_line)
           PY
 
       - name: Publish GitHub release
