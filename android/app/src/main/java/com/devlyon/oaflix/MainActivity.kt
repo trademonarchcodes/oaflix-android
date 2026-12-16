@@ -441,7 +441,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 // Check immediately on launch, even before sign-in, then refresh periodically while the app is open.
                 updater.checkForUpdates()
-                while (true) { delay(4 * 60 * 60 * 1000L); updater.checkForUpdates() }
+                while (true) { delay(4 * 60 * 60 * 1000L); updater.checkForUpdates(forceRefresh = true) }
             }
             LaunchedEffect(pendingAppUpdateOpen) {
                 if (pendingAppUpdateOpen) { selectedTab = "App Updates"; pendingAppUpdateOpen = false }
