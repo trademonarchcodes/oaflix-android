@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
     private val api by lazy { OaflixApi(this) }
 
     private fun showReleaseSystemNotification(item: ViewerNotification) {
+        if (!getSharedPreferences("oaflix_viewer_settings", Context.MODE_PRIVATE).getBoolean("notify_releases", true)) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
@@ -215,6 +216,14 @@ class MainActivity : ComponentActivity() {
             var viewedDates by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
             var password by remember { mutableStateOf("") }
             var signedIn by remember { mutableStateOf(api.hasSession()) }
+            val releaseNotificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+            LaunchedEffect(signedIn) {
+                if (signedIn && Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    delay(900)
+                    releaseNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
             var showLaunchIntro by remember { mutableStateOf(true) }
             var showLoginReveal by remember { mutableStateOf(false) }
             var creatingAccount by remember { mutableStateOf(false) }
