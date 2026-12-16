@@ -757,8 +757,8 @@ class MainActivity : ComponentActivity() {
                             onPlay = {
                                 val resumeAt = watchPositions[selectedMovie.id] ?: 0L
                                 player?.apply {
+                                    if (playerError != null || playbackState == androidx.media3.common.Player.STATE_IDLE || playbackState == androidx.media3.common.Player.STATE_ENDED) prepare()
                                     if (resumeAt > 0L) seekTo(resumeAt)
-                                    prepare()
                                     play()
                                 }
                                 isPlayerOpen = true
