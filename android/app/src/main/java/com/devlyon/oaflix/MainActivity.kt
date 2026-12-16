@@ -778,7 +778,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        val failedIntro = activePlayer?.currentMediaItem?.mediaId in setOf("oaflix-brand-intro", "oaflix-creator-intro")
+                        val failedIntro = activePlayer?.currentMediaItem?.mediaId?.let { it == "oaflix-brand-intro" || it == "oaflix-creator-intro" } == true
                         if (failedIntro) {
                             featureMessage = "The OAFLIX opening could not be played. Check your connection and tap Play to retry."
                         } else {
