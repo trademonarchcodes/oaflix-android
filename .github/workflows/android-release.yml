@@ -87,23 +87,25 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           OAFLIX_VERSION_NAME: ${{ github.event.inputs.version_name || '1.3.38' }}
-          OAFLIX_VERSION_CODE: ${{ github.event.inputs.version_code || '49' }}
+          OAFLIX_VERSION_CODE: ${{ github.event.inputs.version_code || '50' }}
         run: gradle assembleRelease --no-daemon
 
       - name: Verify release APK integrity, signature, alignment and package
         run: |
           set -euo pipefail
           APK="android/app/build/outputs/apk/release/app-release.apk"
+          EXPECTED_VERSION_NAME="${{ github.event.inputs.version_name || '1.3.38' }}"
+          EXPECTED_VERSION_CODE="${{ github.event.inputs.version_code || '50' }}"
           test -s "$APK"
-          unzip -t "$APK"
+          unzip -t "$APK" >/dev/null
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           test -x "$BUILD_TOOLS/apksigner"
           test -x "$BUILD_TOOLS/zipalign"
           test -x "$BUILD_TOOLS/aapt"
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
-          "$BUILD_TOOLS/zipalign" -c -v 4 "$APK"
+          "$BUILD_TOOLS/zipalign" -c 4 "$APK"
           BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='com.devlyon.oaflix' versionCode='50' versionName='1.3.38'"
+          echo "$BADGING" | grep -F "package: name='com.devlyon.oaflix' versionCode='$EXPECTED_VERSION_CODE' versionName='$EXPECTED_VERSION_NAME'"
           echo "$BADGING" | grep -F "sdkVersion:'24'"
           echo "$BADGING" | grep -F "targetSdkVersion:'35'"
           sha256sum "$APK"
