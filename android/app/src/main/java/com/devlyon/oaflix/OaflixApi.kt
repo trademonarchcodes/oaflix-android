@@ -389,6 +389,31 @@ class OaflixApi(context: Context) {
             .header("Prefer", "return=minimal").build())
     }
 
+    fun releaseNotifications(): List<ViewerNotification> {
+        val token = validAccessToken()
+        val path = "/rest/v1/viewer_notifications?select=id,title,body,created_at,read_at&order=created_at.desc&limit=100"
+        val json = execute(request(path, token).get().build())
+        val rows: List<Map<String, Any?>> = gson.fromJson(json,
+            object : TypeToken<List<Map<String, Any?>>>() {}.type)
+        return rows.mapNotNull { row ->
+            val id = row["id"]?.toString() ?: return@mapNotNull null
+            val created = row["created_at"]?.toString()?.let {
+                runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrDefault(System.currentTimeMillis())
+            } ?: System.currentTimeMillis()
+            ViewerNotification(id, row["title"]?.toString() ?: "New on OAFLIX",
+                row["body"]?.toString() ?: "A new title is available to watch.", created,
+                !row["read_at"].toString().isNullOrBlank() && row["read_at"].toString() != "null")
+        }
+    }
+
+    fun markReleaseNotificationRead(id: String) {
+        val token = validAccessToken()
+        val body = mapOf("read_at" to java.time.Instant.now().toString())
+            .let { gson.toJson(it) }.toRequestBody("application/json".toMediaType())
+        execute(request("/rest/v1/viewer_notifications?id=eq.$id", token).patch(body)
+            .header("Prefer", "return=minimal").build())
+    }
+
     fun movies(): List<Movie> {
         val token = validAccessToken()
         val path = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path,playback_sources,subtitle_tracks,audio_tracks,intro_start_seconds,intro_end_seconds,intro_id,content_type,parent_content_id,season_number,episode_number,part_number,episode_title&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
