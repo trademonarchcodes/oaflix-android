@@ -252,8 +252,10 @@ class MainActivity : ComponentActivity() {
                 if (index >= 0 && !viewerNotifications[index].read) {
                     viewerNotifications[index] = viewerNotifications[index].copy(read = true)
                     persistViewerNotifications()
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        runCatching { api.markReleaseNotificationRead(id) }
+                    if (id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) {
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            runCatching { api.markReleaseNotificationRead(id) }
+                        }
                     }
                 }
             }
@@ -710,6 +712,7 @@ class MainActivity : ComponentActivity() {
                                     try {
                                         val url = withContext(Dispatchers.IO) { api.offlineVideoUrl(target) }
                                         featureMessage = withContext(Dispatchers.IO) { offlineManager.enqueue(target, url) }
+                                        withContext(Dispatchers.IO) { runCatching { api.recordMovieDownload(target.id) } }
                                         offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not start download." }
                                 }
