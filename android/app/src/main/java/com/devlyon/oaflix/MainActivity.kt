@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -1649,6 +1650,20 @@ private fun HomeScreen(
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(0.88f)
                         .clip(RoundedCornerShape(17.dp)).background(Panel)
+                        .pointerInput(featuredIds, activeFeaturedIndex) {
+                            var dragDistance = 0f
+                            detectHorizontalDragGestures(
+                                onHorizontalDrag = { _, amount -> dragDistance += amount },
+                                onDragEnd = {
+                                    if (kotlin.math.abs(dragDistance) > 55f && featuredTitles.size > 1) {
+                                        activeFeaturedIndex = if (dragDistance < 0f)
+                                            (activeFeaturedIndex + 1) % featuredTitles.size
+                                        else (activeFeaturedIndex - 1 + featuredTitles.size) % featuredTitles.size
+                                    }
+                                    dragDistance = 0f
+                                }
+                            )
+                        }
                 ) {
                     AsyncImage(
                         model = hero.backdrop ?: hero.poster,
