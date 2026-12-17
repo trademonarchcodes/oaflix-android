@@ -537,7 +537,14 @@ class OaflixApi(context: Context) {
         val path = "/rest/v1/movies?select=id,title,synopsis,content_warnings,poster_url,poster_path,backdrop_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,trailer_path,playback_sources,subtitle_tracks,audio_tracks,intro_start_seconds,intro_end_seconds,intro_id,content_type,parent_content_id,season_number,episode_number,part_number,episode_title&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
         val json = execute(request(path, token).get().build())
         val type = object : TypeToken<List<Map<String, Any?>>>() {}.type
-        val rows: List<Map<String, Any?>> = gson.fromJson(json, type)
+        val publishedRows: List<Map<String, Any?>> = gson.fromJson(json, type)
+
+        // Admin-featured series are public promotional catalogue entries even before publication.
+        // Keep this query metadata-only: never fetch unpublished episode/video paths for the hero.
+        val featuredSeriesPath = "/rest/v1/movies?select=id,title,synopsis,poster_url,poster_path,backdrop_path,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,content_type,release_date&is_featured=eq.true&content_type=eq.series&order=created_at.desc"
+        val featuredSeriesJson = execute(request(featuredSeriesPath, token).get().build())
+        val featuredSeriesRows: List<Map<String, Any?>> = gson.fromJson(featuredSeriesJson, type)
+        val rows: List<Map<String, Any?>> = (publishedRows + featuredSeriesRows).distinctBy { it["id"]?.toString() }
         val parentIds = rows
             .filter { it["content_type"]?.toString() == "episode" }
             .mapNotNull { it["parent_content_id"]?.toString() }
@@ -597,7 +604,9 @@ class OaflixApi(context: Context) {
                     seriesParent["moderation_status"]?.toString() != "approved" ||
                     parentReleaseEmbargoed
                 )
-            val isEmbargoed = ownReleaseEmbargoed || episodeParentUnavailable
+            val isAdminFeaturedSeries = row["content_type"]?.toString() == "series" && row["is_featured"] == true
+            // An explicit admin feature selection overrides publication/release embargo for the series card.
+            val isEmbargoed = !isAdminFeaturedSeries && (ownReleaseEmbargoed || episodeParentUnavailable)
             val trailerPath = row["trailer_path"]?.toString().orEmpty()
             val trailer = if (trailerPath.isNotBlank()) signedUrls[trailerPath] else null
             val chosenPublisherIntro = row["intro_id"]?.toString()?.let { introsById[it] }
