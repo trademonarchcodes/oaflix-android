@@ -417,7 +417,7 @@ class OaflixApi(context: Context) {
         val path = "/rest/v1/watch_progress?select=movie_id,position_ms,duration_ms&user_id=eq.$userId&order=updated_at.desc"
         val rows: List<Map<String, Any?>> = gson.fromJson(execute(request(path, token).get().build()),
             object : TypeToken<List<Map<String, Any?>>>() {}.type)
-        return rows.mapNotNull { row ->
+        val mappedMovies = rows.mapNotNull { row ->
             val id = row["movie_id"]?.toString() ?: return@mapNotNull null
             val position = (row["position_ms"] as? Number)?.toLong() ?: 0L
             val duration = (row["duration_ms"] as? Number)?.toLong() ?: 0L
@@ -692,5 +692,18 @@ class OaflixApi(context: Context) {
                 releaseDate = releaseDate
             )
         }
+        // The weekly Top 10 is ranked from real audience activity in the last seven days.
+        // If the ranking endpoint is temporarily unavailable, keep the catalogue usable.
+        val rankedIds = runCatching {
+            val body = "{}".toRequestBody("application/json".toMediaType())
+            val rawRanking = execute(request("/rest/v1/rpc/oaflix_weekly_top10", token).post(body).build())
+            val rankingRows: List<Map<String, Any?>> = gson.fromJson(
+                rawRanking, object : TypeToken<List<Map<String, Any?>>>() {}.type
+            )
+            rankingRows.mapNotNull { it["movie_id"]?.toString() }
+        }.getOrDefault(emptyList())
+        if (rankedIds.isEmpty()) return mappedMovies
+        val rankById = rankedIds.withIndex().associate { it.value to it.index }
+        return mappedMovies.sortedBy { rankById[it.id] ?: Int.MAX_VALUE }
     }
 }
