@@ -120,7 +120,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           OAFLIX_VERSION_NAME: ${{ steps.release_version.outputs.version_name }}
           OAFLIX_VERSION_CODE: ${{ steps.release_version.outputs.version_code }}
-        run: gradle assembleRelease --no-daemon
+        run: gradle assembleRelease bundleRelease --no-daemon
 
       - name: Verify release APK integrity, signature, alignment and package
         run: |
@@ -142,6 +142,21 @@ jobs:
           echo "$BADGING" | grep -F "targetSdkVersion:'35'"
           sha256sum "$APK"
           echo "APK archive, Android signing, alignment, package ID and version verified."
+
+      - name: Verify and retain Google Play App Bundle
+        run: |
+          set -euo pipefail
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          test -s "$AAB"
+          unzip -t "$AAB" >/dev/null
+          mkdir -p output
+          cp "$AAB" output/OAFLIX-Viewer-Play-Store.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OAFLIX-Viewer-Play-Store-AAB
+          path: output/OAFLIX-Viewer-Play-Store.aab
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
