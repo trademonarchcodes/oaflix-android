@@ -169,13 +169,13 @@ Deno.serve(async (request: Request) => {
           return json({ status: "rescheduled", scheduled_for: parent.release_date, reason: "parent_series_embargo" });
         }
       }
-      notificationBody = movie.content_type === "episode"
-        ? "A new episode is now available to watch."
-        : "A new title is now available to watch.";
+      notificationBody = item.notification_type === "featured"
+        ? "Featured on OAFLIX: discover this title now."
+        : (movie.content_type === "episode" ? "A new episode is now available to watch." : "A new title is now available to watch.");
     }
 
     const category = item.app_id === "viewer"
-      ? (item.notification_type === "new_release" ? "new_releases" : item.notification_type)
+      ? (["new_release", "release_reminder"].includes(item.notification_type) ? "new_releases" : item.notification_type === "featured" ? "featured_titles" : item.notification_type)
       : "studio_updates";
     const preferenceResponse = await adminRequest(
       `push_notification_preferences?user_id=eq.${encodeURIComponent(item.user_id)}&app_id=eq.${item.app_id}&category=eq.${encodeURIComponent(category)}&select=enabled&limit=1`,
@@ -229,7 +229,7 @@ Deno.serve(async (request: Request) => {
               android: {
                 priority: "HIGH",
                 notification: {
-                  channel_id: item.app_id === "viewer" ? "oaflix_releases" : "oaflix_studio_updates",
+                  channel_id: item.app_id === "viewer" ? "oaflix_releases_v2" : "oaflix_studio_updates_v2",
                   sound: "default",
                 },
               },
