@@ -164,7 +164,9 @@ jobs:
           tag_name: v${{ steps.release_version.outputs.version_name }}
           name: OAFLIX v${{ steps.release_version.outputs.version_name }}
           generate_release_notes: true
-          files: android/app/build/outputs/apk/release/app-release.apk
+          files: |
+            android/app/build/outputs/apk/release/app-release.apk
+            output/OAFLIX-Viewer-Play-Store.aab
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
