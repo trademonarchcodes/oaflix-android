@@ -1364,7 +1364,7 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
-            if (showFirstRunTour) {
+            if (signedIn && showFirstRunTour) {
                 val titles = listOf("WELCOME TO OAFLIX", "NOTIFICATIONS", "FILES & DOWNLOADS", "APP UPDATES", "YOU'RE ALL SET")
                 val bodies = listOf(
                     "Discover films and series, keep your watch progress and manage your personal library. This quick guide explains the permissions Android may ask for.",
