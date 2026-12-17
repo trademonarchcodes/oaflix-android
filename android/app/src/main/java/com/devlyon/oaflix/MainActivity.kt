@@ -2796,7 +2796,8 @@ private fun NotificationInboxScreen(notifications: List<ViewerNotification>, cat
                                 item.id.startsWith("app-update-") -> onOpenUpdate(item.id)
                                 !item.movieId.isNullOrBlank() -> onOpenMovie(item.movieId)
                                 else -> onRead(item.id)
-                            },
+                            }
+                        },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (!item.read) {
