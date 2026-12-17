@@ -23,11 +23,11 @@ class OaflixFirebaseMessagingService : FirebaseMessagingService() {
 
         val title = data["title"] ?: message.notification?.title ?: "New on OAFLIX"
         val body = data["body"] ?: message.notification?.body ?: "A new update is available."
-        val channelId = "oaflix_releases"
+        val channelId = "oaflix_releases_v2"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(NotificationChannel(channelId, "New releases", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "OAFLIX title announcements"
+            manager.createNotificationChannel(NotificationChannel(channelId, "Movies and featured titles", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Heads-up alerts for new releases and featured movies"
             })
         }
 
@@ -49,7 +49,7 @@ class OaflixFirebaseMessagingService : FirebaseMessagingService() {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(pending)
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
         runCatching { NotificationManagerCompat.from(this).notify((data["notification_id"] ?: title).hashCode(), notification) }
     }
