@@ -50,10 +50,17 @@ jobs:
           else
             MANIFEST="$(curl -fsSL https://raw.githubusercontent.com/trademonarchcodes/oaflix-android/main/update.json)"
             CURRENT_VERSION="$(echo "$MANIFEST" | jq -r '.version // "1.3.48"')"
-            IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT_VERSION"
-            VERSION_NAME="$MAJOR.$MINOR.$((PATCH + 1))"
             CURRENT_CODE="$(echo "$MANIFEST" | jq -r '.versionCode // 59')"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT_VERSION"
             VERSION_CODE="$((CURRENT_CODE + 1))"
+            while :; do
+              CANDIDATE="$MAJOR.$MINOR.$((PATCH + 1))"
+              if ! git ls-remote --exit-code --tags origin "refs/tags/v${CANDIDATE}" >/dev/null 2>&1; then
+                VERSION_NAME="$CANDIDATE"
+                break
+              fi
+              PATCH="$((PATCH + 1))"
+            done
           fi
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
