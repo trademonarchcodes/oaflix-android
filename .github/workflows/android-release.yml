@@ -10,13 +10,13 @@ on:
     inputs:
       version_name:
         description: "Release version, for example 1.0.0"
-        required: true
-        default: "1.3.48"
+        required: false
+        default: ""
         type: string
       version_code:
         description: "Android version code (must increase for every release)"
-        required: true
-        default: "59"
+        required: false
+        default: ""
         type: string
       mandatory_update:
         description: "Require users to install this release before continuing"
@@ -37,9 +37,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Determine next release version
+        id: release_version
+        env:
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_VERSION_NAME" ] && [ -n "$INPUT_VERSION_CODE" ]; then
+            VERSION_NAME="$INPUT_VERSION_NAME"
+            VERSION_CODE="$INPUT_VERSION_CODE"
+          else
+            MANIFEST="$(curl -fsSL https://raw.githubusercontent.com/trademonarchcodes/oaflix-android/main/update.json)"
+            CURRENT_VERSION="$(echo "$MANIFEST" | jq -r '.version // "1.3.48"')"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT_VERSION"
+            VERSION_NAME="$MAJOR.$MINOR.$((PATCH + 1))"
+            CURRENT_CODE="$(echo "$MANIFEST" | jq -r '.versionCode // 59')"
+            VERSION_CODE="$((CURRENT_CODE + 1))"
+          fi
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Preparing OAFLIX v$VERSION_NAME (versionCode $VERSION_CODE)"
+
       - name: Prevent release tag reuse
         env:
-          RELEASE_VERSION: ${{ github.event.inputs.version_name || '1.3.48' }}
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version_name }}
         run: |
           if git ls-remote --exit-code --tags origin "refs/tags/v${RELEASE_VERSION}" >/dev/null 2>&1; then
             echo "Release tag v${RELEASE_VERSION} already exists; refusing to overwrite it."
@@ -96,16 +118,16 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          OAFLIX_VERSION_NAME: ${{ github.event.inputs.version_name || '1.3.48' }}
-          OAFLIX_VERSION_CODE: ${{ github.event.inputs.version_code || '59' }}
+          OAFLIX_VERSION_NAME: ${{ steps.release_version.outputs.version_name }}
+          OAFLIX_VERSION_CODE: ${{ steps.release_version.outputs.version_code }}
         run: gradle assembleRelease --no-daemon
 
       - name: Verify release APK integrity, signature, alignment and package
         run: |
           set -euo pipefail
           APK="android/app/build/outputs/apk/release/app-release.apk"
-          EXPECTED_VERSION_NAME="${{ github.event.inputs.version_name || '1.3.48' }}"
-          EXPECTED_VERSION_CODE="${{ github.event.inputs.version_code || '59' }}"
+          EXPECTED_VERSION_NAME="${{ steps.release_version.outputs.version_name }}"
+          EXPECTED_VERSION_CODE="${{ steps.release_version.outputs.version_code }}"
           test -s "$APK"
           unzip -t "$APK" >/dev/null
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
@@ -124,8 +146,8 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ github.event.inputs.version_name || '1.3.48' }}
-          name: OAFLIX v${{ github.event.inputs.version_name || '1.3.48' }}
+          tag_name: v${{ steps.release_version.outputs.version_name }}
+          name: OAFLIX v${{ steps.release_version.outputs.version_name }}
           generate_release_notes: true
           files: android/app/build/outputs/apk/release/app-release.apk
         env:
@@ -133,12 +155,14 @@ jobs:
 
       - name: Publish latest update manifest
         env:
-          RELEASE_VERSION: ${{ github.event.inputs.version_name || '1.3.48' }}
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version_name }}
+          RELEASE_VERSION_CODE: ${{ steps.release_version.outputs.version_code }}
           RELEASE_MANDATORY: ${{ github.event.inputs.mandatory_update || 'false' }}
         run: |
           cat > update.json <<EOF
           {
             "version": "${RELEASE_VERSION}",
+            "versionCode": ${RELEASE_VERSION_CODE},
             "mandatory": ${RELEASE_MANDATORY},
             "apkUrl": "https://github.com/trademonarchcodes/oaflix-android/releases/download/v${RELEASE_VERSION}/app-release.apk"
           }
@@ -151,6 +175,7 @@ jobs:
             cat > update.json <<EOF
           {
             "version": "${RELEASE_VERSION}",
+            "versionCode": ${RELEASE_VERSION_CODE},
             "mandatory": ${RELEASE_MANDATORY},
             "apkUrl": "https://github.com/trademonarchcodes/oaflix-android/releases/download/v${RELEASE_VERSION}/app-release.apk"
           }
