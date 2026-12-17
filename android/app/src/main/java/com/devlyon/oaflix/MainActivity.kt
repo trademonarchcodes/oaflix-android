@@ -134,6 +134,7 @@ data class Movie(
     val backdrop: String? = null, val genres: List<String> = emptyList(),
     val director: String? = null, val producer: String? = null,
     val runtimeMinutes: Int? = null, val contentRating: String? = null,
+    val contentWarnings: List<String> = emptyList(),
     val cast: List<String> = emptyList(), val featured: Boolean = false, val videoPath: String? = null, val trailer: String? = null, val trailerPath: String? = null,
     val playbackSources: List<PlaybackRendition> = emptyList(), val subtitles: List<ViewerSubtitle> = emptyList(), val audioTracks: List<ViewerAudioTrack> = emptyList(),
     val introStartSeconds: Int? = null, val introEndSeconds: Int? = null,
@@ -1697,6 +1698,11 @@ private fun HomeScreen(
                         )
                         if (details.isNotEmpty()) Text(details.joinToString("  •  "), color = Color(0xFFE1E1E1),
                             fontSize = 10.sp, maxLines = 2, modifier = Modifier.padding(top = 8.dp))
+                        if (hero.contentWarnings.isNotEmpty()) Text(
+                            "CONTENT INFO  •  ${hero.contentWarnings.take(3).joinToString("  •  ")}",
+                            color = Color(0xFFFFD18A), fontSize = 9.sp, maxLines = 1,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
                         if (!hero.isAvailable) {
                             val releaseLabel = hero.releaseDate?.substringBefore("T")?.takeIf { it.isNotBlank() }
                             Text(if (releaseLabel != null) "COMING SOON  •  $releaseLabel" else "COMING SOON",
@@ -1981,6 +1987,11 @@ private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit, badgeLabel:
                     maxLines = 1, modifier = Modifier.padding(top = 8.dp))
                 Text(movie.genres.take(2).joinToString("  •  ").ifBlank { "Discover on OAFLIX" },
                     color = Muted, fontSize = 9.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+                if (movie.contentWarnings.isNotEmpty()) Text(
+                    "CONTENT INFO  •  ${movie.contentWarnings.take(2).joinToString(" • ")}",
+                    color = Color(0xFFFFD18A), fontSize = 8.sp, maxLines = 1,
+                    modifier = Modifier.padding(top = 3.dp)
+                )
             }
         }
     }
@@ -2124,6 +2135,11 @@ private fun MovieDetail(
                         fontWeight = FontWeight.Black, maxLines = 2)
                     if (metadata.isNotEmpty()) Text(metadata.joinToString("  •  "), color = Color(0xFFE7E7E7),
                         fontSize = 10.sp, maxLines = 2, modifier = Modifier.padding(top = 7.dp))
+                    if (movie.contentWarnings.isNotEmpty()) Text(
+                        "CONTENT INFO  •  ${movie.contentWarnings.joinToString("  •  ")}",
+                        color = Color(0xFFFFD18A), fontSize = 10.sp, lineHeight = 14.sp,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
                     Text(movie.synopsis?.takeIf { it.isNotBlank() } ?: "Discover this title on OAFLIX.",
                         color = Color(0xFFE5E5E5), fontSize = 11.sp, lineHeight = 16.sp,
                         maxLines = 3, modifier = Modifier.padding(top = 8.dp))
@@ -2461,6 +2477,10 @@ private fun FullscreenPlayerScreen(
                         else -> movie.contentType.replaceFirstChar { it.uppercase() }
                     }
                     Text(subtitle, color = Color(0xFFCCCCCC), fontSize = 9.sp)
+                    if (movie.contentWarnings.isNotEmpty()) Text(
+                        "CONTENT INFO  •  ${movie.contentWarnings.take(3).joinToString("  •  ")}",
+                        color = Color(0xFFFFD18A), fontSize = 8.sp, lineHeight = 10.sp, maxLines = 2
+                    )
                 }
                 Text("🔒 LOCK", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onLock).padding(10.dp))
             }
