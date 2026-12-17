@@ -568,11 +568,7 @@ class OaflixApi(context: Context) {
                     row["video_path"]?.toString().isNullOrBlank() &&
                         it.isNotBlank() && !it.startsWith("http://") && !it.startsWith("https://")
                 }.orEmpty()
-            ) + (row["subtitle_tracks"] as? List<*>)?.mapNotNull { track ->
-                (track as? Map<*, *>)?.get("path")?.toString()
-            }.orEmpty() + (row["audio_tracks"] as? List<*>)?.mapNotNull { track ->
-                (track as? Map<*, *>)?.get("path")?.toString()
-            }.orEmpty()
+            )
         }
         val signedUrls = signedStorageUrls(storagePaths, token)
         return rows.mapNotNull { row ->
@@ -633,7 +629,7 @@ class OaflixApi(context: Context) {
                 ViewerSubtitle(
                     track["label"]?.toString() ?: "Subtitles",
                     track["language"]?.toString() ?: "en",
-                    signedUrls[trackPath] ?: trackPath
+                    trackPath
                 )
             }.orEmpty()
             val audioTracks = (row["audio_tracks"] as? List<*>)?.mapNotNull { item ->
