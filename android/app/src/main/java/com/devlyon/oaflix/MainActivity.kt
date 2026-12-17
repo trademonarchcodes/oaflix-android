@@ -2775,7 +2775,7 @@ private fun TopTenRail(movies: List<Movie>, onMovie: (Movie) -> Unit) {
         items(movies.take(10).size) { index ->
             val movie = movies[index]
             Box(Modifier.width(190.dp).height(184.dp).clickable { onMovie(movie) }) {
-                Text("${index + 1}", color = Color.Transparent, fontSize = 150.sp, fontWeight = FontWeight.Black, lineHeight = 150.sp,
+                Text("${index + 1}", color = White.copy(alpha = 0.82f), fontSize = 150.sp, fontWeight = FontWeight.Black, lineHeight = 150.sp,
                     style = androidx.compose.ui.text.TextStyle(drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.1f)),
                     modifier = Modifier.align(Alignment.BottomStart))
                 AsyncImage(model = movie.poster, contentDescription = movie.title, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
