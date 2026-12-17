@@ -346,6 +346,18 @@ class MainActivity : ComponentActivity() {
             }
             var updateMessage by remember { mutableStateOf("Check for the latest official OAFLIX release.") }
             var updateState by remember { mutableStateOf(UpdateState.IDLE) }
+            var showOptionalUpdatePrompt by remember { mutableStateOf(false) }
+            var optionalUpdatePromptVersion by remember { mutableStateOf("") }
+            var forceUpdatePrompt by remember { mutableStateOf(false) }
+            fun deferOptionalUpdate() {
+                if (optionalUpdatePromptVersion.isBlank()) return
+                val prefs = getSharedPreferences("oaflix_app_update_alerts", MODE_PRIVATE)
+                prefs.edit()
+                    .putInt("defer_count", prefs.getInt("defer_count", 0) + 1)
+                    .putString("last_deferred_version", optionalUpdatePromptVersion)
+                    .apply()
+                showOptionalUpdatePrompt = false
+            }
             val viewerNotifications = remember {
                 mutableStateListOf<ViewerNotification>().apply { addAll(loadViewerNotifications(this@MainActivity)) }
             }
@@ -435,7 +447,12 @@ class MainActivity : ComponentActivity() {
             }
             val updater = remember { UpdateManager(this@MainActivity) { message, state ->
                 updateMessage = message
-                updateState = state
+                if (state == UpdateState.IDLE) {
+                    getSharedPreferences("oaflix_app_update_alerts", MODE_PRIVATE).edit()
+                        .putInt("defer_count", 0).putString("last_deferred_version", "").apply()
+                    showOptionalUpdatePrompt = false
+                    forceUpdatePrompt = false
+                }
                 if (state == UpdateState.AVAILABLE || state == UpdateState.REQUIRED_AVAILABLE) {
                     val version = Regex("[0-9]+(\\.[0-9]+){1,3}").find(message)?.value
                     if (!version.isNullOrBlank()) {
@@ -446,13 +463,20 @@ class MainActivity : ComponentActivity() {
                             persistViewerNotifications()
                         }
                         val updatePrefs = getSharedPreferences("oaflix_app_update_alerts", MODE_PRIVATE)
+                        val deferCount = updatePrefs.getInt("defer_count", 0)
+                        val lastDeferredVersion = updatePrefs.getString("last_deferred_version", "").orEmpty()
+                        val forcedByRepeatedDeferrals = deferCount >= 3 && lastDeferredVersion.isNotBlank() && lastDeferredVersion != version
+                        forceUpdatePrompt = state == UpdateState.REQUIRED_AVAILABLE || forcedByRepeatedDeferrals
+                        updateState = if (forceUpdatePrompt) UpdateState.REQUIRED_AVAILABLE else state
+                        optionalUpdatePromptVersion = version
+                        showOptionalUpdatePrompt = !forceUpdatePrompt && lastDeferredVersion != version
                         if (updatePrefs.getString("last_notified_version", "") != version) {
                             if (showAppUpdateSystemNotification(version)) {
                                 updatePrefs.edit().putString("last_notified_version", version).apply()
                             }
                         }
-                    }
-                }
+                    } else updateState = state
+                } else updateState = state
             } }
             DisposableEffect(Unit) { updater.register(); onDispose { updater.unregister() } }
             LaunchedEffect(Unit) {
@@ -1309,11 +1333,26 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+            if (showOptionalUpdatePrompt && updateState == UpdateState.AVAILABLE && !showFirstRunTour) {
+                AlertDialog(
+                    onDismissRequest = { deferOptionalUpdate() },
+                    title = { Text("OAFLIX update available", fontWeight = FontWeight.ExtraBold) },
+                    text = { Text("OAFLIX $optionalUpdatePromptVersion is ready. Update now or choose NOT NOW. After three postponements, the next new release will be required.", color = Muted) },
+                    confirmButton = {
+                        TextButton(onClick = { showOptionalUpdatePrompt = false; updater.downloadUpdate() }) {
+                            Text("UPDATE NOW", color = Accent, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { deferOptionalUpdate() }) { Text("NOT NOW") }
+                    }
+                )
+            }
             if (updateState == UpdateState.REQUIRED_AVAILABLE && !showFirstRunTour) {
                 AlertDialog(
                     onDismissRequest = { },
                     title = { Text("OAFLIX update required", fontWeight = FontWeight.ExtraBold) },
-                    text = { Text(updateMessage + "\\n\\nThis release is marked mandatory. OAFLIX remains locked until the update is installed.", color = Muted) },
+                    text = { Text(updateMessage + "\n\nThis release is required after repeated postponements or because it was marked mandatory. OAFLIX remains locked until the update is installed.", color = Muted) },
                     confirmButton = {
                         TextButton(onClick = { updater.downloadUpdate() }) {
                             Text("DOWNLOAD REQUIRED UPDATE", color = Accent, fontWeight = FontWeight.Bold)
