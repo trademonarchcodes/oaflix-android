@@ -566,12 +566,25 @@ class OaflixApi(context: Context) {
             val rawVideo = row["video_url"]?.toString().orEmpty()
             val chosenPublisherIntro = row["intro_id"]?.toString()?.let { introsById[it] }
                 ?.takeIf { it["intro_kind"]?.toString() != "brand" }
+            val renditionPaths = (row["playback_sources"] as? List<*>)?.mapNotNull { source ->
+                (source as? Map<*, *>)?.get("path")?.toString()?.takeIf { it.isNotBlank() }
+            }.orEmpty()
+            val subtitlePaths = (row["subtitle_tracks"] as? List<*>)?.mapNotNull { track ->
+                (track as? Map<*, *>)?.get("path")?.toString()?.takeIf { it.isNotBlank() }
+            }.orEmpty()
+            val audioPaths = (row["audio_tracks"] as? List<*>)?.mapNotNull { track ->
+                (track as? Map<*, *>)?.get("path")?.toString()?.takeIf { it.isNotBlank() }
+            }.orEmpty()
             listOf(
                 row["poster_path"]?.toString().orEmpty(),
                 row["backdrop_path"]?.toString().orEmpty(),
                 row["trailer_path"]?.toString().orEmpty(),
+                row["video_path"]?.toString().orEmpty(),
                 defaultBrandIntro?.get("storage_path")?.toString().orEmpty(),
                 chosenPublisherIntro?.get("storage_path")?.toString().orEmpty(),
+                *renditionPaths.toTypedArray(),
+                *subtitlePaths.toTypedArray(),
+                *audioPaths.toTypedArray(),
                 rawVideo.takeIf {
                     row["video_path"]?.toString().isNullOrBlank() &&
                         it.isNotBlank() && !it.startsWith("http://") && !it.startsWith("https://")
@@ -615,7 +628,7 @@ class OaflixApi(context: Context) {
             val brandIntroVideoPath = defaultBrandIntro?.get("storage_path")?.toString().orEmpty()
             val introVideoPath = chosenPublisherIntro?.get("storage_path")?.toString().orEmpty()
             val video = if (isEmbargoed) null else when {
-                videoPath.isNotBlank() -> null
+                videoPath.isNotBlank() -> signedUrls[videoPath]
                 rawVideo.startsWith("https://") || rawVideo.startsWith("http://") -> rawVideo
                 rawVideo.isNotBlank() -> signedUrls[rawVideo]
                 else -> null
