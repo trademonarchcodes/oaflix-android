@@ -1258,6 +1258,7 @@ class MainActivity : ComponentActivity() {
                                         })
                                         "Notification Inbox" -> NotificationInboxScreen(
                                             notifications = viewerNotifications,
+                                            catalogue = movies,
                                             onRead = ::markViewerNotificationRead,
                                             onMarkAllRead = {
                                                 lifecycleScope.launch {
@@ -1774,10 +1775,15 @@ private fun HomeScreen(
             item { HomeSectionHeading("Sermons") }
             item { MovieRail(sermonTitles, onMovie) }
         }
+        val topTen = (featuredTitles + homepageTitles.filter { it.id !in featuredIds }).distinctBy { it.id }.take(10)
+        if (topTen.isNotEmpty()) {
+            item { HomeSectionHeading("Top 10 on OAFLIX") }
+            item { TopTenRail(topTen, onMovie) }
+        }
         val recentlyAdded = homepageTitles.filter { it.id !in featuredIds }.take(12)
         if (recentlyAdded.isNotEmpty()) {
             item { HomeSectionHeading("Recently Added") }
-            item { MovieRail(recentlyAdded, onMovie) }
+            item { MovieRail(recentlyAdded, onMovie, badgeLabel = "NEW ON OAFLIX") }
         }
         val tasteSeeds = (likedMovies + continueWatching).distinctBy { it.id }
         val tasteIds = tasteSeeds.map { it.id }.toSet()
@@ -1855,8 +1861,10 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, onPlay: (Movie) -> U
 
 @Composable
 private fun HomeSectionHeading(title: String) {
-    Text(title, color = White, fontSize = 19.sp, fontWeight = FontWeight.Bold,
-        modifier = Modifier.fillMaxWidth().padding(start = 19.dp, end = 19.dp, top = 23.dp, bottom = 11.dp))
+    Row(Modifier.fillMaxWidth().padding(start = 19.dp, end = 19.dp, top = 25.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(3.dp).height(21.dp).clip(RoundedCornerShape(3.dp)).background(Accent))
+        Text(title, color = White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.35).sp, modifier = Modifier.padding(start = 9.dp))
+    }
 }
 
 @Composable
@@ -1894,7 +1902,7 @@ private fun ContinueWatchingRail(movies: List<Movie>, positions: Map<String, Lon
 }
 
 @Composable
-private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit) {
+private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit, badgeLabel: String? = null) {
     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
         items(movies) { movie ->
             val posterMotion = rememberInfiniteTransition(label = "movie-poster-motion")
@@ -1910,10 +1918,11 @@ private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit) {
                         modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = posterZoom; scaleY = posterZoom })
                     Box(Modifier.fillMaxWidth().height(64.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.85f)))))
-                    if (movie.featured) Text("OAFLIX PICK", color = White, fontSize = 8.sp,
-                        fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
+                    val cardBadge = when { badgeLabel != null -> badgeLabel; movie.featured -> "OAFLIX PICK"; else -> null }
+                    if (cardBadge != null) Text(cardBadge, color = White, fontSize = 8.sp,
+                        fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp,
                         modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
-                            .clip(RoundedCornerShape(6.dp)).background(Accent.copy(alpha = 0.92f))
+                            .clip(RoundedCornerShape(4.dp)).background(Accent.copy(alpha = 0.96f))
                             .padding(horizontal = 7.dp, vertical = 5.dp))
                 }
                 Text(movie.title, color = White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
@@ -2707,13 +2716,13 @@ private fun AppSettingsScreen(onNotifications: () -> Unit) {
 }
 
 @Composable
-private fun NotificationInboxScreen(notifications: List<ViewerNotification>, onRead: (String) -> Unit, onOpenUpdate: (String) -> Unit, onOpenMovie: (String) -> Unit, onMarkAllRead: () -> Unit) {
+private fun NotificationInboxScreen(notifications: List<ViewerNotification>, catalogue: List<Movie>, onRead: (String) -> Unit, onOpenUpdate: (String) -> Unit, onOpenMovie: (String) -> Unit, onMarkAllRead: () -> Unit) {
     val unread = notifications.count { !it.read }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 20.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Notifications", color = White, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
-                val summary = if (unread == 0) "You're all caught up." else unread.toString() + " unread notification" + if (unread == 1) "" else "s"
+                Text("Notifications", color = White, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)
+                val summary = if (unread == 0) "You're all caught up." else "$unread unread notification" + if (unread == 1) "" else "s"
                 Text(summary, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             }
             if (unread > 0) TextButton(onClick = onMarkAllRead) { Text("MARK ALL READ", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
@@ -2725,26 +2734,57 @@ private fun NotificationInboxScreen(notifications: List<ViewerNotification>, onR
                 Text("New OAFLIX announcements and account notifications will appear here when they're available.", color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp))
             }
         } else {
-            LazyColumn(contentPadding = PaddingValues(top = 18.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(contentPadding = PaddingValues(top = 18.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
                 items(notifications, key = { it.id }) { item ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (item.read) Panel else Color(0xFF2A171A)).clickable {
+                    val relatedMovie = item.movieId?.let { id -> catalogue.firstOrNull { it.id == id } }
+                    Row(Modifier.fillMaxWidth().clickable {
                         when {
                             item.id.startsWith("app-update-") -> onOpenUpdate(item.id)
                             !item.movieId.isNullOrBlank() -> onOpenMovie(item.movieId)
                             else -> onRead(item.id)
                         }
-                    }.padding(15.dp), verticalAlignment = Alignment.Top) {
-                        Box(Modifier.padding(top = 4.dp).size(9.dp).clip(RoundedCornerShape(50)).background(if (item.read) Color.Transparent else Accent))
-                        Column(Modifier.weight(1f).padding(start = 11.dp)) {
-                            Text(item.title, color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text(item.message, color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
-                            Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(item.createdAt)), color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp))
-                            if (item.id.startsWith("app-update-")) Text("VIEW UPDATE  →", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
-                            else if (!item.movieId.isNullOrBlank()) Text("WATCH NOW  →", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
-                            else if (!item.read) TextButton(onClick = { onRead(item.id) }, contentPadding = PaddingValues(0.dp)) { Text("MARK AS READ", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(112.dp).height(70.dp).clip(RoundedCornerShape(7.dp)).background(Panel)) {
+                            if (!relatedMovie?.backdrop.isNullOrBlank() || !relatedMovie?.poster.isNullOrBlank()) {
+                                AsyncImage(model = relatedMovie?.backdrop ?: relatedMovie?.poster, contentDescription = relatedMovie?.title,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            } else {
+                                Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF252525), Color(0xFF101010)))), contentAlignment = Alignment.Center) {
+                                    Text("OAFLIX", color = Accent, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
+                                }
+                            }
                         }
+                        Column(Modifier.weight(1f).padding(start = 13.dp)) {
+                            Text(item.title, color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 18.sp, maxLines = 2)
+                            Text(item.message, color = Color(0xFFB8B8B8), fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, modifier = Modifier.padding(top = 5.dp))
+                            Text(java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(item.createdAt)), color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                            if (item.id.startsWith("app-update-")) Text("VIEW UPDATE  →", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
+                            else if (!item.movieId.isNullOrBlank()) Text("WATCH NOW  →", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
+                        }
+                        if (!item.read) Box(Modifier.padding(start = 7.dp).size(7.dp).clip(CircleShape).background(Accent))
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopTenRail(movies: List<Movie>, onMovie: (Movie) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        items(movies.take(10).size) { index ->
+            val movie = movies[index]
+            Box(Modifier.width(190.dp).height(184.dp).clickable { onMovie(movie) }) {
+                Text("${index + 1}", color = White.copy(alpha = 0.82f), fontSize = 150.sp, fontWeight = FontWeight.Black, lineHeight = 150.sp,
+                    style = androidx.compose.ui.text.TextStyle(drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.1f)),
+                    modifier = Modifier.align(Alignment.BottomStart))
+                AsyncImage(model = movie.poster, contentDescription = movie.title, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(start = 39.dp).width(132.dp).height(176.dp).clip(RoundedCornerShape(9.dp)).background(Panel))
+                Box(Modifier.align(Alignment.BottomEnd).padding(start = 45.dp).width(132.dp).height(52.dp)
+                    .clip(RoundedCornerShape(bottomStart = 9.dp, bottomEnd = 9.dp))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))))
+                Text(movie.title, color = White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(start = 47.dp, end = 7.dp, bottom = 8.dp))
             }
         }
     }
