@@ -1313,7 +1313,7 @@ class MainActivity : ComponentActivity() {
                 AlertDialog(
                     onDismissRequest = { },
                     title = { Text("OAFLIX update required", fontWeight = FontWeight.ExtraBold) },
-                    text = { Text(updateMessage + "\\n\\nThis release is marked mandatory. OAFLIX remains locked until the update is installed.", color = Muted) },
+                    text = { Text(updateMessage + "\n\nThis release is marked mandatory. OAFLIX remains locked until the update is installed.", color = Muted) },
                     confirmButton = {
                         TextButton(onClick = { updater.downloadUpdate() }) {
                             Text("DOWNLOAD REQUIRED UPDATE", color = Accent, fontWeight = FontWeight.Bold)
