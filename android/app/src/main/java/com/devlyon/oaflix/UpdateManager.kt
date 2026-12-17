@@ -42,10 +42,11 @@ class UpdateManager(
     private var receiver: BroadcastReceiver? = null
     private var progressTask: Runnable? = null
     private var pendingInstallUri: Uri? = null
+    @Suppress("DEPRECATION")
     private val playInstall: Boolean by lazy {
         runCatching {
             if (Build.VERSION.SDK_INT >= 30) context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName == "com.android.vending"
-            else @Suppress("DEPRECATION") context.packageManager.getInstallerPackageName(context.packageName) == "com.android.vending"
+            else context.packageManager.getInstallerPackageName(context.packageName) == "com.android.vending"
         }.getOrDefault(false)
     }
     private val playUpdates: AppUpdateManager by lazy { AppUpdateManagerFactory.create(context) }
