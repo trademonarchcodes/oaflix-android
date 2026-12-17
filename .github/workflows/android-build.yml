@@ -1,5 +1,10 @@
 name: OAFLIX Android build
 on:
+  pull_request:
+    paths:
+      - "android/**"
+      - "scripts/generate_launcher_icons.py"
+      - ".github/workflows/android-build.yml"
   push:
     paths:
       - "android/**"
