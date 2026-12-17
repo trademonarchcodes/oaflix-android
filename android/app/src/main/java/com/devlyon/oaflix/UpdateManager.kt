@@ -1,5 +1,6 @@
 package com.devlyon.oaflix
 
+import android.app.Activity
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -12,6 +13,11 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.google.android.play.core.appupdate.AppUpdateInfo
+import com.google.android.play.core.appupdate.AppUpdateManager
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.UpdateAvailability
 import com.google.gson.Gson
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -36,11 +42,44 @@ class UpdateManager(
     private var receiver: BroadcastReceiver? = null
     private var progressTask: Runnable? = null
     private var pendingInstallUri: Uri? = null
+    @Suppress("DEPRECATION")
+    private val playInstall: Boolean by lazy {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 30) context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName == "com.android.vending"
+            else context.packageManager.getInstallerPackageName(context.packageName) == "com.android.vending"
+        }.getOrDefault(false)
+    }
+    private val playUpdates: AppUpdateManager by lazy { AppUpdateManagerFactory.create(context) }
+    private var playUpdateInfo: AppUpdateInfo? = null
+    private val playUpdateRequestCode = 8406
 
     private fun status(value: String, state: UpdateState) =
         main.post { onStatus(value, state) }
 
     fun checkForUpdates(forceRefresh: Boolean = false) {
+        if (playInstall) {
+            status("Checking Google Play for OAFLIX updates…", UpdateState.CHECKING)
+            playUpdates.appUpdateInfo
+                .addOnSuccessListener { info ->
+                    playUpdateInfo = info
+                    when (info.updateAvailability()) {
+                        UpdateAvailability.UPDATE_AVAILABLE -> {
+                            val urgent = info.updatePriority() >= 4
+                            status(
+                                if (urgent) "A critical OAFLIX update is ready from Google Play." else "A new OAFLIX version is available on Google Play.",
+                                if (urgent) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE
+                            )
+                        }
+                        UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS ->
+                            status("Google Play is already updating OAFLIX. Follow the update screen to finish.", UpdateState.DOWNLOADING)
+                        else -> status("You're using the latest OAFLIX version from Google Play.", UpdateState.IDLE)
+                    }
+                }
+                .addOnFailureListener { error ->
+                    status(error.message ?: "Google Play could not check for updates. Please try again.", UpdateState.IDLE)
+                }
+            return
+        }
         if (!forceRefresh && availableRelease != null) {
             status(if (availableRelease!!.mandatory) "A required OAFLIX ${availableRelease!!.version} update must be installed." else "OAFLIX ${availableRelease!!.version} is available. Tap UPDATE to install it.", if (availableRelease!!.mandatory) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE)
             return
@@ -84,6 +123,34 @@ class UpdateManager(
     }
 
     fun downloadUpdate() {
+        if (playInstall) {
+            val activity = context as? Activity
+            val info = playUpdateInfo
+            if (activity == null) {
+                status("Open OAFLIX normally to start the Google Play update.", UpdateState.AVAILABLE)
+                return
+            }
+            if (info == null) {
+                checkForUpdates(true)
+                return
+            }
+            if (info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS) {
+                playUpdates.startUpdateFlowForResult(info, AppUpdateType.IMMEDIATE, activity, playUpdateRequestCode)
+                return
+            }
+            if (info.updateAvailability() != UpdateAvailability.UPDATE_AVAILABLE ||
+                !info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)) {
+                status("Google Play does not currently offer an installable update for this device.", UpdateState.IDLE)
+                return
+            }
+            runCatching {
+                playUpdates.startUpdateFlowForResult(info, AppUpdateType.IMMEDIATE, activity, playUpdateRequestCode)
+                status("Google Play is preparing the OAFLIX update…", UpdateState.DOWNLOADING)
+            }.onFailure {
+                status(it.message ?: "Google Play could not start the update. Please try again.", UpdateState.AVAILABLE)
+            }
+            return
+        }
         if (pendingInstallUri != null) { installPendingUpdate(); return }
         val release = availableRelease ?: run {
             checkForUpdates()
@@ -154,11 +221,23 @@ class UpdateManager(
     }
 
     fun installPendingUpdate() {
+        if (playInstall) {
+            downloadUpdate()
+            return
+        }
         val uri = pendingInstallUri ?: downloads.getUriForDownloadedFile(queuedId) ?: return
         openInstaller(uri)
     }
 
     fun register() {
+        if (playInstall) {
+            playUpdates.appUpdateInfo.addOnSuccessListener { info ->
+                if (info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS) {
+                    (context as? Activity)?.let { playUpdates.startUpdateFlowForResult(info, AppUpdateType.IMMEDIATE, it, playUpdateRequestCode) }
+                }
+            }
+            return
+        }
         if (receiver != null) return
         receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
