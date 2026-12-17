@@ -45,6 +45,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -60,6 +61,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -2385,6 +2387,16 @@ private fun FullscreenPlayerScreen(
             view.post { gestureViewWidth = view.width; gestureViewHeight = view.height }
             view.setOnTouchListener { _, event -> if (latestLocked) true else gestureDetector.onTouchEvent(event) }
         })
+        if (player != null) {
+            Image(
+                painter = painterResource(R.drawable.oaflix_o_watermark),
+                contentDescription = "OAFLIX watermark",
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .padding(top = 20.dp, end = 22.dp)
+                    .size(34.dp)
+                    .alpha(0.82f)
+            )
+        }
         if (!locked) {
             if (showBrightness) {
                 Column(Modifier.align(Alignment.CenterStart).padding(start = 18.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xCC111111)).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
