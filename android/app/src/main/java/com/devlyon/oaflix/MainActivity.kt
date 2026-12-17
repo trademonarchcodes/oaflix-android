@@ -436,8 +436,8 @@ class MainActivity : ComponentActivity() {
             val updater = remember { UpdateManager(this@MainActivity) { message, state ->
                 updateMessage = message
                 updateState = state
-                if (state == UpdateState.AVAILABLE) {
-                    val version = message.substringAfter("OAFLIX ", "").substringBefore(" is available").takeIf { it.matches(Regex("[0-9]+(\\.[0-9]+)*")) }
+                if (state == UpdateState.AVAILABLE || state == UpdateState.REQUIRED_AVAILABLE) {
+                    val version = Regex("[0-9]+(\\.[0-9]+){1,3}").find(message)?.value
                     if (!version.isNullOrBlank()) {
                         val id = "app-update-" + version
                         if (viewerNotifications.none { it.id == id }) {
@@ -1227,7 +1227,7 @@ class MainActivity : ComponentActivity() {
                                         "App Settings" -> AppSettingsScreen { navigateTo("Notification Preferences") }
                                         "App Updates" -> UpdatesScreen(updateMessage, updateState, {
                                             when (updateState) {
-                                                UpdateState.AVAILABLE -> updater.downloadUpdate()
+                                                UpdateState.AVAILABLE, UpdateState.REQUIRED_AVAILABLE -> updater.downloadUpdate()
                                                 UpdateState.IDLE -> updater.checkForUpdates()
                                                 else -> Unit
                                             }
@@ -1308,6 +1308,18 @@ class MainActivity : ComponentActivity() {
                         dismissButton = { TextButton(onClick = { showSignOutDialog = false }) { Text("CANCEL") } }
                     )
                 }
+            }
+            if (updateState == UpdateState.REQUIRED_AVAILABLE && !showFirstRunTour) {
+                AlertDialog(
+                    onDismissRequest = { },
+                    title = { Text("OAFLIX update required", fontWeight = FontWeight.ExtraBold) },
+                    text = { Text(updateMessage + "\\n\\nThis release is marked mandatory. OAFLIX remains locked until the update is installed.", color = Muted) },
+                    confirmButton = {
+                        TextButton(onClick = { updater.downloadUpdate() }) {
+                            Text("DOWNLOAD REQUIRED UPDATE", color = Accent, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                )
             }
             if (showFirstRunTour) {
                 val titles = listOf("WELCOME TO OAFLIX", "NOTIFICATIONS", "FILES & DOWNLOADS", "APP UPDATES", "YOU'RE ALL SET")
@@ -3013,6 +3025,7 @@ private fun UpdatesScreen(message: String, state: UpdateState, onCheck: () -> Un
     val buttonLabel = when (state) {
         UpdateState.CHECKING -> "CHECKING OAFLIX…"
         UpdateState.AVAILABLE -> "UPDATE"
+        UpdateState.REQUIRED_AVAILABLE -> "DOWNLOAD REQUIRED UPDATE"
         UpdateState.DOWNLOADING -> "DOWNLOADING…"
         UpdateState.INSTALLING -> "INSTALLING…"
         UpdateState.IDLE -> "CHECK FOR UPDATES"

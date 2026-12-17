@@ -17,9 +17,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-enum class UpdateState { IDLE, CHECKING, AVAILABLE, DOWNLOADING, INSTALLING }
+enum class UpdateState { IDLE, CHECKING, AVAILABLE, REQUIRED_AVAILABLE, DOWNLOADING, INSTALLING }
 
-data class ReleaseInfo(val version: String, val apkUrl: String)
+data class ReleaseInfo(val version: String, val apkUrl: String, val mandatory: Boolean = false)
 
 class UpdateManager(
     private val context: Context,
@@ -42,7 +42,7 @@ class UpdateManager(
 
     fun checkForUpdates(forceRefresh: Boolean = false) {
         if (!forceRefresh && availableRelease != null) {
-            status("OAFLIX ${availableRelease!!.version} is available. Tap UPDATE to install it.", UpdateState.AVAILABLE)
+            status(if (availableRelease!!.mandatory) "A required OAFLIX ${availableRelease!!.version} update must be installed." else "OAFLIX ${availableRelease!!.version} is available. Tap UPDATE to install it.", if (availableRelease!!.mandatory) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE)
             return
         }
         status("Checking the official OAFLIX release…", UpdateState.CHECKING)
@@ -63,6 +63,7 @@ class UpdateManager(
                 if (!tag.matches(Regex("""[0-9]+(\.[0-9]+){1,3}"""))) error("The update manifest version is invalid.")
                 val url = release["apkUrl"]?.toString()
                     ?: error("The update manifest has no APK download link.")
+                val mandatory = release["mandatory"]?.toString()?.toBooleanStrictOrNull() ?: false
                 val parsed = Uri.parse(url)
                 if (parsed.scheme != "https" || parsed.host != "github.com" ||
                     !parsed.path.orEmpty().contains("/releases/download/")) {
@@ -72,8 +73,9 @@ class UpdateManager(
                     availableRelease = null
                     status("You're using the latest OAFLIX version.", UpdateState.IDLE)
                 } else {
-                    availableRelease = ReleaseInfo(tag, url)
-                    status("OAFLIX $tag is available. Tap UPDATE to download it.", UpdateState.AVAILABLE)
+                    availableRelease = ReleaseInfo(tag, url, mandatory)
+                    status(if (mandatory) "A required OAFLIX $tag update must be installed." else "OAFLIX $tag is available. Tap UPDATE to download it.",
+                        if (mandatory) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE)
                 }
             } catch (e: Exception) {
                 status(e.message ?: "Update check failed. Please try again.", UpdateState.IDLE)
