@@ -184,7 +184,7 @@ class MainActivity : ComponentActivity() {
         }
         val pending = android.app.PendingIntent.getActivity(this, 80340, intent, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, "oaflix_account")
-            .setSmallIcon(R.drawable.ic_stat_oaflix)
+            .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("OAFLIX " + version + " update available")
             .setContentText("A new official version is ready. Tap to review and update OAFLIX.")
             .setStyle(NotificationCompat.BigTextStyle().bigText("A new official version is ready. Open App Updates in OAFLIX to download it."))
