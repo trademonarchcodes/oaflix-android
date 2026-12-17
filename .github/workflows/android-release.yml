@@ -175,6 +175,7 @@ jobs:
             cat > update.json <<EOF
           {
             "version": "${RELEASE_VERSION}",
+            "versionCode": ${RELEASE_VERSION_CODE},
             "mandatory": ${RELEASE_MANDATORY},
             "apkUrl": "https://github.com/trademonarchcodes/oaflix-android/releases/download/v${RELEASE_VERSION}/app-release.apk"
           }
