@@ -262,7 +262,7 @@ class MainActivity : ComponentActivity() {
             var tourNotificationDenied by remember { mutableStateOf(false) }
             val releaseNotificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                 tourNotificationDenied = !granted
-                if (granted) { tourStep = 4; selectedTab = "Notifications" }
+                if (granted) { tourStep = 4 }
             }
             LaunchedEffect(signedIn, showFirstRunTour) {
                 if (signedIn && !showFirstRunTour && !tourNotificationDenied && Build.VERSION.SDK_INT >= 33 &&
@@ -1252,7 +1252,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
                                         )
-                                        "Help" -> HelpSupportScreen(onOpenGuide = { tourStep = 0; tourNotificationDenied = false; showFirstRunTour = true })
+                                        "Help" -> HelpSupportScreen(onOpenGuide = { tourStep = 0; selectedTab = "Home"; screenBackStack.clear(); tourNotificationDenied = false; showFirstRunTour = true })
                                         "App Settings" -> AppSettingsScreen { navigateTo("Notification Preferences") }
                                         "App Updates" -> UpdatesScreen(updateMessage, updateState, {
                                             when (updateState) {
