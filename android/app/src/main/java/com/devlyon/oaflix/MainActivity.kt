@@ -259,6 +259,7 @@ class MainActivity : ComponentActivity() {
             var showFirstRunTour by remember { mutableStateOf(!getSharedPreferences("oaflix_viewer_tour", MODE_PRIVATE).getBoolean("complete", false)) }
             var tourStep by remember { mutableIntStateOf(0) }
             var tourNotificationDenied by remember { mutableStateOf(false) }
+            var tourPaused by remember { mutableStateOf(false) }
             val releaseNotificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                 tourNotificationDenied = !granted
                 if (granted) tourStep = 2
@@ -1311,6 +1312,36 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }, { selectedTab = "Discover" }, { selectedTab = "Shorts" })
                                     }
+                                    if (signedIn && showFirstRunTour && tourPaused) {
+                                        Surface(
+                                            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
+                                            color = Color(0xFF172235), shape = RoundedCornerShape(18.dp), shadowElevation = 14.dp
+                                        ) {
+                                            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text("PRACTICAL VIEWER TOUR  ${tourStep + 1}/5", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Text("Try the real controls on this screen. Your activity and account settings remain unchanged unless you choose to change them.", color = Color.White, fontSize = 12.sp, lineHeight = 18.sp)
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    TextButton(onClick = { tourPaused = false }) { Text("RESUME TOUR", color = Accent) }
+                                                    TextButton(onClick = {
+                                                        if (tourStep >= 4) {
+                                                            getSharedPreferences("oaflix_viewer_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
+                                                            showFirstRunTour = false
+                                                            tourPaused = false
+                                                        } else {
+                                                            tourStep++
+                                                            selectedTab = when (tourStep) {
+                                                                1 -> "Notification Inbox"
+                                                                2 -> "Downloads"
+                                                                3 -> "App Updates"
+                                                                else -> "Help"
+                                                            }
+                                                            screenBackStack.clear()
+                                                        }
+                                                    }) { Text(if (tourStep >= 4) "FINISH" else "NEXT AREA", color = Accent, fontWeight = FontWeight.Bold) }
+                                                }
+                                            }
+                                        }
+                                    }
                                     }
                                     if (!wide) {
                                         FloatingViewerNavigation(selectedTab, profileAvatar) {
@@ -1365,7 +1396,7 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
-            if (showFirstRunTour) {
+            if (signedIn && showFirstRunTour) {
                 val titles = listOf("WELCOME TO OAFLIX", "NOTIFICATIONS", "FILES & DOWNLOADS", "APP UPDATES", "YOU'RE ALL SET")
                 val bodies = listOf(
                     "Discover films and series, keep your watch progress and manage your personal library. This quick guide explains the permissions Android may ask for.",
@@ -1409,6 +1440,17 @@ class MainActivity : ComponentActivity() {
                     },
                     dismissButton = {
                         Row {
+                            TextButton(onClick = {
+                                tourPaused = true
+                                screenBackStack.clear()
+                                selectedTab = when (tourStep) {
+                                    0 -> "Home"
+                                    1 -> "Notification Inbox"
+                                    2 -> "Downloads"
+                                    3 -> "App Updates"
+                                    else -> "Help"
+                                }
+                            }) { Text("TRY THIS AREA") }
                             if (tourStep == 1 && Build.VERSION.SDK_INT >= 33 &&
                                 ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                                 TextButton(onClick = { tourStep++ }) { Text("NOT NOW") }
