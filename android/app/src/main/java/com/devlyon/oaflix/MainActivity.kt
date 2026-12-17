@@ -252,9 +252,15 @@ class MainActivity : ComponentActivity() {
             var viewedDates by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
             var password by remember { mutableStateOf("") }
             var signedIn by remember { mutableStateOf(api.hasSession()) }
-            val releaseNotificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-            LaunchedEffect(signedIn) {
-                if (signedIn && Build.VERSION.SDK_INT >= 33 &&
+            var showFirstRunTour by remember { mutableStateOf(!getSharedPreferences("oaflix_viewer_tour", MODE_PRIVATE).getBoolean("complete", false)) }
+            var tourStep by remember { mutableIntStateOf(0) }
+            var tourNotificationDenied by remember { mutableStateOf(false) }
+            val releaseNotificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                tourNotificationDenied = !granted
+                if (granted) tourStep = 2
+            }
+            LaunchedEffect(signedIn, showFirstRunTour) {
+                if (signedIn && !showFirstRunTour && Build.VERSION.SDK_INT >= 33 &&
                     ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     delay(900)
                     releaseNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -1217,7 +1223,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
                                         )
-                                        "Help" -> HelpSupportScreen()
+                                        "Help" -> HelpSupportScreen(onOpenGuide = { tourStep = 0; showFirstRunTour = true })
                                         "App Settings" -> AppSettingsScreen { navigateTo("Notification Preferences") }
                                         "App Updates" -> UpdatesScreen(updateMessage, updateState, {
                                             when (updateState) {
@@ -1302,6 +1308,62 @@ class MainActivity : ComponentActivity() {
                         dismissButton = { TextButton(onClick = { showSignOutDialog = false }) { Text("CANCEL") } }
                     )
                 }
+            }
+            if (showFirstRunTour) {
+                val titles = listOf("WELCOME TO OAFLIX", "NOTIFICATIONS", "FILES & DOWNLOADS", "APP UPDATES", "YOU'RE ALL SET")
+                val bodies = listOf(
+                    "Discover films and series, keep your watch progress and manage your personal library. This quick guide explains the permissions Android may ask for.",
+                    "Allow notifications to receive new-release alerts and important account or app-update messages. You can change this any time in Android Settings.",
+                    "When you select a profile image or another file, Android's secure picker lets you choose exactly what OAFLIX can access. Downloads use Android's managed download location; no blanket storage permission is required.",
+                    "When you choose to install an OAFLIX update, Android may ask you to allow this app to install unknown apps. That special approval is requested only when you start an update.",
+                    "You can revisit this guide from Help & Support. You remain in control of every file selection and system permission."
+                )
+                AlertDialog(
+                    onDismissRequest = {
+                        getSharedPreferences("oaflix_viewer_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
+                        showFirstRunTour = false
+                    },
+                    title = { Text(titles[tourStep], fontWeight = FontWeight.ExtraBold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("STEP ${tourStep + 1} OF ${titles.size}", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(bodies[tourStep], color = Muted, lineHeight = 19.sp)
+                            if (tourStep == 1 && tourNotificationDenied) Text("Notifications were not enabled. You can allow them later in Android Settings.", color = Color(0xFFFFC66D), fontSize = 11.sp)
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            if (tourStep == 1 && Build.VERSION.SDK_INT >= 33 &&
+                                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                                !tourNotificationDenied) {
+                                releaseNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else if (tourStep == titles.lastIndex) {
+                                getSharedPreferences("oaflix_viewer_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
+                                showFirstRunTour = false
+                            } else tourStep++
+                        }) {
+                            Text(when {
+                                tourStep == 1 && Build.VERSION.SDK_INT >= 33 &&
+                                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                                    !tourNotificationDenied -> "ALLOW NOTIFICATIONS"
+                                tourStep == titles.lastIndex -> "FINISH"
+                                else -> "CONTINUE"
+                            }, color = Accent, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        Row {
+                            if (tourStep == 1 && Build.VERSION.SDK_INT >= 33 &&
+                                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                TextButton(onClick = { tourStep++ }) { Text("NOT NOW") }
+                            }
+                            TextButton(onClick = {
+                                getSharedPreferences("oaflix_viewer_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
+                                showFirstRunTour = false
+                            }) { Text("SKIP TOUR") }
+                        }
+                    }
+                )
             }
         }
     }
@@ -2767,7 +2829,7 @@ private fun CreatorApplicationScreen(
 }
 
 @Composable
-private fun HelpSupportScreen() {
+private fun HelpSupportScreen(onOpenGuide: () -> Unit) {
     val context = LocalContext.current
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 18.dp),
@@ -2782,6 +2844,11 @@ private fun HelpSupportScreen() {
                 Text("We're here for you.", color = White, fontSize = 27.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 9.dp))
                 Text("Need a hand with your account, playback or downloads? Reach our support team using any channel below.",
                     color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp))
+            }
+        }
+        item {
+            OutlinedButton(onClick = onOpenGuide, modifier = Modifier.fillMaxWidth()) {
+                Text("PERMISSIONS & APP GUIDE", color = Accent, fontWeight = FontWeight.Bold)
             }
         }
         item { Text("GET IN TOUCH", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp)) }
