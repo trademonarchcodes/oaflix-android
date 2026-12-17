@@ -1645,9 +1645,10 @@ private fun HomeScreen(
         }
         if (hero != null) {
             item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 5.dp)) {
                 Box(
-                    Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 5.dp)
-                        .aspectRatio(16f / 9f).clip(RoundedCornerShape(17.dp)).background(Panel)
+                    Modifier.fillMaxWidth().aspectRatio(0.88f)
+                        .clip(RoundedCornerShape(17.dp)).background(Panel)
                 ) {
                     AsyncImage(
                         model = hero.backdrop ?: hero.poster,
@@ -1669,9 +1670,12 @@ private fun HomeScreen(
                     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 17.dp, vertical = 19.dp)) {
                         Text(if (hero.featured) "FEATURED ON OAFLIX" else "NOW ON OAFLIX", color = White, fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp)
-                        Text(hero.title.uppercase(), color = White, fontSize = 30.sp, lineHeight = 33.sp,
+                        Text(hero.title.uppercase(), color = White, fontSize = 34.sp, lineHeight = 36.sp,
                             fontWeight = FontWeight.Black, maxLines = 2,
                             modifier = Modifier.padding(top = 5.dp))
+                        Text(hero.synopsis?.takeIf { it.isNotBlank() } ?: "Discover ${hero.title} on OAFLIX.",
+                            color = Color(0xFFE5E5E5), fontSize = 12.sp, lineHeight = 17.sp,
+                            maxLines = 3, modifier = Modifier.padding(top = 7.dp))
                         val details = listOfNotNull(
                             hero.contentRating,
                             hero.genres.takeIf { it.isNotEmpty() }?.take(3)?.joinToString("  •  "),
@@ -1711,22 +1715,19 @@ private fun HomeScreen(
                             }
                         }
                     }
-                    if (featuredTitles.size > 1) {
-                        Row(
-                            Modifier.align(Alignment.TopEnd).padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            featuredTitles.forEachIndexed { index, _ ->
-                                Box(
-                                    Modifier
-                                        .width(if (index == activeFeaturedIndex) 18.dp else 6.dp)
-                                        .height(6.dp)
-                                        .clip(CircleShape)
-                                        .background(if (index == activeFeaturedIndex) Accent else White.copy(alpha = 0.72f))
-                                )
-                            }
+                }
+                if (featuredTitles.size > 1) {
+                    Row(Modifier.fillMaxWidth().padding(top = 11.dp, bottom = 3.dp),
+                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        featuredTitles.forEachIndexed { index, _ ->
+                            Box(Modifier.padding(horizontal = 3.dp)
+                                .width(if (index == activeFeaturedIndex) 19.dp else 6.dp).height(6.dp)
+                                .clip(CircleShape)
+                                .background(if (index == activeFeaturedIndex) Accent else Color(0xFF777777))
+                                .clickable { activeFeaturedIndex = index })
                         }
                     }
+                }
                 }
             }
         } else if (!busy && homepageTitles.isEmpty()) {
