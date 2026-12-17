@@ -1870,7 +1870,7 @@ private fun HomeScreen(
             item { HomeSectionHeading("Sermons") }
             item { MovieRail(sermonTitles, onMovie) }
         }
-        val topTen = (featuredTitles + homepageTitles.filter { it.id !in featuredIds }).distinctBy { it.id }.take(10)
+        val topTen = homepageTitles.take(10)
         if (topTen.isNotEmpty()) {
             item { HomeSectionHeading("Top 10 on OAFLIX") }
             item { TopTenRail(topTen, onMovie) }
@@ -2255,7 +2255,7 @@ private fun MovieDetail(
                     Text(movie.synopsis?.takeIf { it.isNotBlank() } ?: "Discover this title on OAFLIX.",
                         color = Color(0xFFE5E5E5), fontSize = 11.sp, lineHeight = 16.sp,
                         maxLines = 3, modifier = Modifier.padding(top = 8.dp))
-                    if (movie.contentType != "series" && (!movie.videoPath.isNullOrBlank() || !movie.video.isNullOrBlank())) {
+                    if (movie.isAvailable && movie.contentType != "series" && (!movie.videoPath.isNullOrBlank() || !movie.video.isNullOrBlank())) {
                         Row(Modifier.fillMaxWidth().padding(top = 13.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                             Button(onClick = onPlay, modifier = Modifier.weight(1f).height(46.dp),
                                 shape = RoundedCornerShape(6.dp),
@@ -2288,14 +2288,14 @@ private fun MovieDetail(
                 if (!movie.director.isNullOrBlank()) Text("Director  ${movie.director}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                 if (!movie.producer.isNullOrBlank()) Text("Producer  ${movie.producer}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
                 if (movie.cast.isNotEmpty()) Text("Starring  ${movie.cast.joinToString(", ")}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
-                if (!movie.trailer.isNullOrBlank()) {
+                if (movie.isAvailable && !movie.trailer.isNullOrBlank()) {
                     OutlinedButton(onClick = onPlayTrailer, modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)) {
                         Text("▶  WATCH TRAILER", fontWeight = FontWeight.Bold)
                     }
                 }
                 Button(onClick = onDownload,
-                    enabled = (!movie.video.isNullOrBlank() || !movie.videoPath.isNullOrBlank()) && downloadStatus == null,
+                    enabled = movie.isAvailable && (!movie.video.isNullOrBlank() || !movie.videoPath.isNullOrBlank()) && downloadStatus == null,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                     Text(downloadStatus ?: "↓  DOWNLOAD")
