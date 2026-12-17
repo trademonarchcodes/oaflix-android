@@ -1,6 +1,11 @@
 name: OAFLIX signed Android release
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android-release.yml"
   workflow_dispatch:
     inputs:
       version_name:
