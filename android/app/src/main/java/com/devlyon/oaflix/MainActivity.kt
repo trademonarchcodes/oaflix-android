@@ -1790,6 +1790,12 @@ private fun HomeScreen(
                 }
             }
         }
+        val comingSoonTitles = movies.filter { !it.isAvailable && (it.contentType == "movie" || it.contentType == "series") }
+            .sortedBy { it.releaseDate ?: "9999" }
+        if (comingSoonTitles.isNotEmpty()) {
+            item { HomeSectionHeading("Coming Soon") }
+            item { ComingSoonRail(comingSoonTitles, reminderIds, onToggleReminder, onMovie) }
+        }
         if (continueWatching.isNotEmpty()) {
             item { HomeSectionHeading("Resume Watching") }
             item { ContinueWatchingRail(continueWatching, positions, onMovie, onResume) }
@@ -1838,6 +1844,53 @@ private fun HomeScreen(
             Text("DEVELOPED BY DEVLYON", color = Muted.copy(alpha = 0.65f), fontSize = 8.sp,
                 letterSpacing = 1.sp, modifier = Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun ComingSoonRail(
+    titles: List<Movie>, reminderIds: Set<String>,
+    onToggleReminder: (Movie) -> Unit, onMovie: (Movie) -> Unit
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 17.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(titles, key = { it.id }) { movie ->
+            Column(
+                Modifier.width(158.dp).clip(RoundedCornerShape(12.dp))
+                    .background(Panel).padding(9.dp)
+            ) {
+                Box(Modifier.fillMaxWidth().height(205.dp).clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF202020)).clickable { onMovie(movie) }) {
+                    AsyncImage(
+                        model = movie.poster ?: movie.backdrop,
+                        contentDescription = movie.title,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(Modifier.align(Alignment.TopStart).padding(7.dp)
+                        .clip(RoundedCornerShape(4.dp)).background(Color(0xDD171717)).padding(horizontal = 7.dp, vertical = 4.dp)) {
+                        Text("COMING SOON", color = Color(0xFFFFC857), fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                Text(movie.title, color = White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 2, modifier = Modifier.padding(top = 9.dp))
+                val dateLabel = movie.releaseDate?.substringBefore("T")?.takeIf { it.isNotBlank() }
+                Text(dateLabel?.let { "Releases $it" } ?: "Release date to be announced",
+                    color = Muted, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                OutlinedButton(
+                    onClick = { onToggleReminder(movie) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(38.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = White),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Accent)
+                ) {
+                    Text(if (movie.id in reminderIds) "✓ Reminded" else "◷ Remind Me",
+                        fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
         }
     }
 }
