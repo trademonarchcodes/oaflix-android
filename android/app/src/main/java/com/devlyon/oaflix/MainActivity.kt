@@ -74,6 +74,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
@@ -260,7 +262,7 @@ class MainActivity : ComponentActivity() {
             var tourNotificationDenied by remember { mutableStateOf(false) }
             val releaseNotificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                 tourNotificationDenied = !granted
-                if (granted) tourStep = 2
+                if (granted) { tourStep = 4; selectedTab = "Notifications" }
             }
             LaunchedEffect(signedIn, showFirstRunTour) {
                 if (signedIn && !showFirstRunTour && !tourNotificationDenied && Build.VERSION.SDK_INT >= 33 &&
@@ -1364,61 +1366,55 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
-            if (showFirstRunTour) {
-                val titles = listOf("WELCOME TO OAFLIX", "NOTIFICATIONS", "FILES & DOWNLOADS", "APP UPDATES", "YOU'RE ALL SET")
-                val bodies = listOf(
-                    "Discover films and series, keep your watch progress and manage your personal library. This quick guide explains the permissions Android may ask for.",
-                    "Allow notifications to receive new-release alerts and important account or app-update messages. You can change this any time in Android Settings.",
-                    "When you select a profile image or another file, Android's secure picker lets you choose exactly what OAFLIX can access. Downloads use Android's managed download location; no blanket storage permission is required.",
-                    "When you choose to install an OAFLIX update, Android may ask you to allow this app to install unknown apps. That special approval is requested only when you start an update.",
-                    "You can revisit this guide from Help & Support. You remain in control of every file selection and system permission."
+            if (showFirstRunTour && signedIn) {
+                val titles = listOf("EXPLORE OAFLIX", "FIND SOMETHING TO WATCH", "YOUR DOWNLOADS", "YOUR PROFILE", "STAY IN THE LOOP")
+                val tasks = listOf(
+                    "HOME · Browse the featured slider and discover movies and series. Tap a title to open its details, then return here.",
+                    "SEARCH · Open Search, try a title or genre, and explore the results. You can return to Home whenever you like.",
+                    "DOWNLOADS · Open Downloads to see where offline titles and their progress are managed. No download is started by this tour.",
+                    "PROFILE · Open your profile to review your account, watch history and app preferences.",
+                    "NOTIFICATIONS · Open your notification inbox. Allow Android notifications to receive release, featured-title and important account alerts."
                 )
-                AlertDialog(
-                    onDismissRequest = {
-                        getSharedPreferences("oaflix_viewer_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
-                        showFirstRunTour = false
-                    },
-                    title = { Text(titles[tourStep], fontWeight = FontWeight.ExtraBold) },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("STEP ${tourStep + 1} OF ${titles.size}", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text(bodies[tourStep], color = Muted, lineHeight = 19.sp)
-                            if (tourStep == 1 && tourNotificationDenied) Text("Notifications were not enabled. You can allow them later in Android Settings.", color = Color(0xFFFFC66D), fontSize = 11.sp)
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            if (tourStep == 1 && Build.VERSION.SDK_INT >= 33 &&
-                                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
-                                !tourNotificationDenied) {
-                                releaseNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else if (tourStep == titles.lastIndex) {
-                                getSharedPreferences("oaflix_viewer_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
-                                showFirstRunTour = false
-                            } else tourStep++
-                        }) {
-                            Text(when {
-                                tourStep == 1 && Build.VERSION.SDK_INT >= 33 &&
-                                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
-                                    !tourNotificationDenied -> "ALLOW NOTIFICATIONS"
-                                tourStep == titles.lastIndex -> "FINISH"
-                                else -> "CONTINUE"
-                            }, color = Accent, fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    dismissButton = {
-                        Row {
-                            if (tourStep == 1 && Build.VERSION.SDK_INT >= 33 &&
-                                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                                TextButton(onClick = { tourStep++ }) { Text("NOT NOW") }
+                val destinations = listOf("Home", "Search", "Downloads", "Profile", "Notifications")
+                Popup(alignment = Alignment.BottomCenter, properties = PopupProperties(focusable = false)) {
+                    Card(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF101827)),
+                        border = BorderStroke(1.dp, Accent)
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Text("OAFLIX PRACTICAL TOUR  ·  ${tourStep + 1}/${titles.size}", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(titles[tourStep], color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(tasks[tourStep], color = Muted, lineHeight = 19.sp)
+                            Text("Try the actual controls behind this guide. Your viewing history and downloads are not changed by the tour.", color = Accent, fontSize = 11.sp)
+                            if (tourStep == 4 && tourNotificationDenied) Text("Notifications were not enabled. You can allow them later in Android Settings.", color = Color(0xFFFFC66D), fontSize = 11.sp)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                if (tourStep == 4 && Build.VERSION.SDK_INT >= 33 &&
+                                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                    TextButton(onClick = {
+                                        if (!tourNotificationDenied) releaseNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        else tourStep = titles.lastIndex
+                                    }) { Text(if (tourNotificationDenied) "NOT NOW" else "ALLOW ALERTS", color = Accent) }
+                                }
+                                TextButton(onClick = {
+                                    if (tourStep == titles.lastIndex) {
+                                        getSharedPreferences("oaflix_viewer_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
+                                        showFirstRunTour = false
+                                    } else {
+                                        tourStep++
+                                        selectedTab = destinations[tourStep]
+                                        screenBackStack.clear()
+                                        selected = null
+                                    }
+                                }) { Text(if (tourStep == titles.lastIndex) "FINISH" else "NEXT SCREEN", color = Accent, fontWeight = FontWeight.Bold) }
+                                TextButton(onClick = {
+                                    getSharedPreferences("oaflix_viewer_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
+                                    showFirstRunTour = false
+                                }) { Text("SKIP TOUR", color = Muted) }
                             }
-                            TextButton(onClick = {
-                                getSharedPreferences("oaflix_viewer_tour", MODE_PRIVATE).edit().putBoolean("complete", true).apply()
-                                showFirstRunTour = false
-                            }) { Text("SKIP TOUR") }
                         }
                     }
-                )
+                }
             }
         }
     }
