@@ -1870,7 +1870,7 @@ private fun HomeScreen(
             item { HomeSectionHeading("Sermons") }
             item { MovieRail(sermonTitles, onMovie) }
         }
-        val topTen = homepageTitles.take(10)
+        val topTen = (featuredTitles + homepageTitles.filter { it.id !in featuredIds }).distinctBy { it.id }.take(10)
         if (topTen.isNotEmpty()) {
             item { HomeSectionHeading("Top 10 on OAFLIX") }
             item { TopTenRail(topTen, onMovie) }
