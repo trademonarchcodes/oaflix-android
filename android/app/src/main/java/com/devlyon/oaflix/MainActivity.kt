@@ -437,7 +437,7 @@ class MainActivity : ComponentActivity() {
                 updateMessage = message
                 updateState = state
                 if (state == UpdateState.AVAILABLE || state == UpdateState.REQUIRED_AVAILABLE) {
-                    val version = message.substringAfter("OAFLIX ", "").substringBefore(" is available").takeIf { it.matches(Regex("[0-9]+(\\.[0-9]+)*")) }
+                    val version = Regex("[0-9]+(\\.[0-9]+){1,3}").find(message)?.value
                     if (!version.isNullOrBlank()) {
                         val id = "app-update-" + version
                         if (viewerNotifications.none { it.id == id }) {
