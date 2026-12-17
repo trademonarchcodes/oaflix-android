@@ -1597,9 +1597,13 @@ private fun HomeScreen(
     onResume: (Movie) -> Unit, onToggleLike: (Movie) -> Unit, onToggleReminder: (Movie) -> Unit, onDiscover: () -> Unit, onShorts: () -> Unit
 ) {
     val shortClips = movies.filter { it.contentType == "short_clip" && it.isAvailable }
-    val homepageTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.isAvailable }
+    val allHomepageTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.isAvailable }
+    val availableGenres = allHomepageTitles.flatMap { it.genres }.map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    var selectedGenre by remember { mutableStateOf("For You") }
+    val homepageTitles = if (selectedGenre == "For You") allHomepageTitles else allHomepageTitles.filter { selectedGenre in it.genres }
     // Catalogue API filters out anything not published and admin-approved.
-    val featuredTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.featured }
+    val featuredTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.featured && it.isAvailable &&
+        (selectedGenre == "For You" || selectedGenre in it.genres) }
     val featuredIds = featuredTitles.map { it.id }
     var activeFeaturedIndex by remember(featuredIds) { mutableIntStateOf(0) }
     LaunchedEffect(featuredIds) {
@@ -1624,6 +1628,21 @@ private fun HomeScreen(
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
+        if (availableGenres.isNotEmpty()) {
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 17.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    item {
+                        GenrePill("For You", selectedGenre == "For You") { selectedGenre = "For You" }
+                    }
+                    items(availableGenres.take(14)) { genre ->
+                        GenrePill(genre, selectedGenre == genre) { selectedGenre = genre }
+                    }
+                }
+            }
+        }
         if (hero != null) {
             item {
                 Box(
@@ -1869,35 +1888,53 @@ private fun HomeSectionHeading(title: String) {
 
 @Composable
 private fun ContinueWatchingRail(movies: List<Movie>, positions: Map<String, Long>, onMovie: (Movie) -> Unit, onResume: (Movie) -> Unit) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-        items(movies) { movie ->
-            val posterMotion = rememberInfiniteTransition(label = "continue-poster-motion")
-            val posterZoom by posterMotion.animateFloat(
-                initialValue = 1f, targetValue = 1.07f,
-                animationSpec = infiniteRepeatable(animation = tween(7200, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
-                label = "continue-poster-zoom"
-            )
-            Column(Modifier.width(154.dp).clickable { onMovie(movie) }) {
-                Box(Modifier.fillMaxWidth().height(174.dp).clip(RoundedCornerShape(7.dp)).background(Panel)) {
-                    AsyncImage(model = movie.backdrop ?: movie.poster, contentDescription = movie.title,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = posterZoom; scaleY = posterZoom })
-                    Box(Modifier.align(Alignment.Center).size(48.dp).clip(RoundedCornerShape(50))
-                        .background(Color(0x99000000)).clickable { onResume(movie) }, contentAlignment = Alignment.Center) {
-                        Text("▶", color = White, fontSize = 21.sp)
+    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(movies, key = { it.id }) { movie ->
+            val duration = movie.runtimeMinutes?.toLong()?.times(60_000L) ?: 0L
+            val watched = positions[movie.id] ?: 0L
+            val progress = if (duration > 0L) (watched.toFloat() / duration).coerceIn(0f, 1f) else 0f
+            val remaining = if (duration > watched && duration > 0L) ((duration - watched) / 60_000L).coerceAtLeast(1L) else null
+            Column(Modifier.width(184.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF171717))) {
+                Box(Modifier.fillMaxWidth().height(218.dp).clickable { onResume(movie) }
+                    .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)).background(Panel)) {
+                    AsyncImage(model = movie.poster, contentDescription = movie.title,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x22000000), Color(0x55000000)))))
+                    Box(Modifier.align(Alignment.Center).size(52.dp).clip(CircleShape)
+                        .background(Color(0x99000000)).then(Modifier),
+                        contentAlignment = Alignment.Center) {
+                        Text("▶", color = White, fontSize = 24.sp)
                     }
-                    val duration = movie.runtimeMinutes?.toLong()?.times(60_000L) ?: 0L
-                    val progress = if (duration > 0L) (positions[movie.id] ?: 0L).toFloat() / duration else 0f
-                    Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomStart).background(Color(0x66000000))) {
-                        Box(Modifier.fillMaxWidth(progress.coerceIn(0f,1f)).fillMaxHeight().background(Accent))
+                    Box(Modifier.fillMaxWidth().height(4.dp).align(Alignment.BottomStart).background(Color(0x88000000))) {
+                        Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Accent))
                     }
                 }
-                Text(movie.title, color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, modifier = Modifier.padding(top = 7.dp))
-                Text("RESUME  →", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 5.dp).clickable { onResume(movie) })
+                Text(movie.title, color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    modifier = Modifier.padding(start = 10.dp, end = 8.dp, top = 8.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (remaining != null) Text("$remaining min left", color = Muted, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                    else Spacer(Modifier.weight(1f))
+                    Text("ⓘ", color = White, fontSize = 22.sp, modifier = Modifier.clickable { onMovie(movie) }.padding(horizontal = 9.dp))
+                    Text("▶", color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { onResume(movie) }.padding(horizontal = 7.dp))
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun GenrePill(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(48.dp).clip(RoundedCornerShape(15.dp))
+            .background(if (selected) Color(0xFF303030) else Color(0xFF1D1D1D))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (selected) White else Color(0xFFD0D0D0), fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
     }
 }
 
