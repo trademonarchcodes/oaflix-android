@@ -638,7 +638,7 @@ class OaflixApi(context: Context) {
                 ViewerAudioTrack(
                     track["label"]?.toString() ?: "Audio",
                     track["language"]?.toString() ?: "en",
-                    signedUrls[trackPath] ?: trackPath
+                    trackPath
                 )
             }.orEmpty()
             Movie(
