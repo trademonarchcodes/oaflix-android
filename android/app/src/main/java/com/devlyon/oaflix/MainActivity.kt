@@ -260,7 +260,7 @@ class MainActivity : ComponentActivity() {
                 if (granted) tourStep = 2
             }
             LaunchedEffect(signedIn, showFirstRunTour) {
-                if (signedIn && !showFirstRunTour && Build.VERSION.SDK_INT >= 33 &&
+                if (signedIn && !showFirstRunTour && !tourNotificationDenied && Build.VERSION.SDK_INT >= 33 &&
                     ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     delay(900)
                     releaseNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
