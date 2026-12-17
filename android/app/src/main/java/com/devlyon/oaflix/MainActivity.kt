@@ -468,7 +468,7 @@ class MainActivity : ComponentActivity() {
                         val updatePrefs = getSharedPreferences("oaflix_app_update_alerts", MODE_PRIVATE)
                         val deferCount = updatePrefs.getInt("defer_count", 0)
                         val lastDeferredVersion = updatePrefs.getString("last_deferred_version", "").orEmpty()
-                        val forcedByRepeatedDeferrals = deferCount >= 3 && lastDeferredVersion.isNotBlank() && lastDeferredVersion != version
+                        val forcedByRepeatedDeferrals = UpdateDeferralPolicy.requiresMandatoryUpdate(deferCount, lastDeferredVersion, version)
                         forceUpdatePrompt = state == UpdateState.REQUIRED_AVAILABLE || forcedByRepeatedDeferrals
                         updateState = if (forceUpdatePrompt) UpdateState.REQUIRED_AVAILABLE else state
                         optionalUpdatePromptVersion = version
