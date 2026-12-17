@@ -222,16 +222,16 @@ class MainActivity : ComponentActivity() {
         val sound = Settings.System.DEFAULT_NOTIFICATION_URI
         val audio = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
         val channels = listOf(
-            Triple("oaflix_releases", "New releases", "OAFLIX title announcements"),
-            Triple("oaflix_account", "Account and app updates", "Important OAFLIX account information"),
-            Triple("oaflix_downloads", "Download alerts", "Offline download progress and completion")
+            NotificationChannel("oaflix_releases_v2", "Movies and featured titles", NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = "Heads-up alerts for new releases and featured movies" },
+            NotificationChannel("oaflix_account_v2", "Account and app updates", NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = "Important OAFLIX account information and app updates" },
+            NotificationChannel("oaflix_downloads_v2", "Download alerts", NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = "Download progress and completion alerts" }
         )
-        channels.forEach { (id, name, description) ->
-            val channel = NotificationChannel(id, name, NotificationManager.IMPORTANCE_DEFAULT).apply {
-                this.description = description
-                setSound(sound, audio)
-                enableVibration(true)
-            }
+        channels.forEach { channel ->
+            channel.setSound(sound, audio)
+            channel.enableVibration(true)
             manager.createNotificationChannel(channel)
         }
     }
