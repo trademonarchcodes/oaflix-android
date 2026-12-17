@@ -1223,7 +1223,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
                                         )
-                                        "Help" -> HelpSupportScreen(onOpenGuide = { tourStep = 0; showFirstRunTour = true })
+                                        "Help" -> HelpSupportScreen(onOpenGuide = { tourStep = 0; tourNotificationDenied = false; showFirstRunTour = true })
                                         "App Settings" -> AppSettingsScreen { navigateTo("Notification Preferences") }
                                         "App Updates" -> UpdatesScreen(updateMessage, updateState, {
                                             when (updateState) {
