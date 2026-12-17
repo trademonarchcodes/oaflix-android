@@ -1648,7 +1648,7 @@ private fun HomeScreen(
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 5.dp)) {
                 Box(
-                    Modifier.fillMaxWidth().aspectRatio(0.88f)
+                    Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                         .clip(RoundedCornerShape(17.dp)).background(Panel)
                         .pointerInput(featuredIds, activeFeaturedIndex) {
                             var dragDistance = 0f
@@ -1743,8 +1743,7 @@ private fun HomeScreen(
                             Box(Modifier.padding(horizontal = 3.dp)
                                 .width(if (index == activeFeaturedIndex) 19.dp else 6.dp).height(6.dp)
                                 .clip(CircleShape)
-                                .background(if (index == activeFeaturedIndex) Accent else Color(0xFF777777))
-                                .clickable { activeFeaturedIndex = index })
+                                .background(if (index == activeFeaturedIndex) Accent else Color(0xFF777777)))
                         }
                     }
                 }
