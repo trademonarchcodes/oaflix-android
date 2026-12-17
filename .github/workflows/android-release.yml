@@ -10,13 +10,13 @@ on:
     inputs:
       version_name:
         description: "Release version, for example 1.0.0"
-        required: true
-        default: "1.3.48"
+        required: false
+        default: ""
         type: string
       version_code:
         description: "Android version code (must increase for every release)"
-        required: true
-        default: "59"
+        required: false
+        default: ""
         type: string
       mandatory_update:
         description: "Require users to install this release before continuing"
@@ -37,9 +37,157 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Determine next release version
+        id: release_version
+        env:
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_VERSION_NAME" ] && [ -n "$INPUT_VERSION_CODE" ]; then
+            VERSION_NAME="$INPUT_VERSION_NAME"
+            VERSION_CODE="$INPUT_VERSION_CODE"
+          else
+            LATEST_TAG="$(git ls-remote --tags origin 'refs/tags/v*' | awk '{print $2}' | sed 's#refs/tags/##; s/\\^{}//' | grep -E '^v[0-9]+(\\.[0-9]+){1,3}        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/v${RELEASE_VERSION}" >/dev/null 2>&1; then
+            echo "Release tag v${RELEASE_VERSION} already exists; refusing to overwrite it."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify release signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || (echo "Missing ANDROID_KEYSTORE_BASE64 secret" && exit 1)
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || (echo "Missing ANDROID_KEYSTORE_PASSWORD secret" && exit 1)
+          test -n "$ANDROID_KEY_ALIAS" || (echo "Missing ANDROID_KEY_ALIAS secret" && exit 1)
+          test -n "$ANDROID_KEY_PASSWORD" || (echo "Missing ANDROID_KEY_PASSWORD secret" && exit 1)
+
+      - name: Restore signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/oaflix-release.jks"
+          test -s "$RUNNER_TEMP/oaflix-release.jks"
+
+      - name: Generate launcher icons from the exact original OAFLIX logo
+        run: |
+          python3 -m pip install --quiet pillow cairosvg
+          python3 scripts/generate_launcher_icons.py
+
+      - name: Verify launcher resources
+        run: |
+          test -s android/app/src/main/res/drawable/oaflix_logo.png
+          test -s android/app/src/main/res/drawable/ic_launcher_foreground.xml
+          test -s android/app/src/main/res/drawable-nodpi/ic_stat_oaflix.png
+          test -s android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+          grep -q 'android:label="OAFLIX"' android/app/src/main/AndroidManifest.xml
+          grep -q '@drawable/ic_launcher_foreground' android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            test -s "android/app/src/main/res/mipmap-$density/ic_launcher.png"
+          done
+
+      - name: Build signed release APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/oaflix-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          OAFLIX_VERSION_NAME: ${{ steps.release_version.outputs.version_name }}
+          OAFLIX_VERSION_CODE: ${{ steps.release_version.outputs.version_code }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Verify release APK integrity, signature, alignment and package
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          EXPECTED_VERSION_NAME="${{ steps.release_version.outputs.version_name }}"
+          EXPECTED_VERSION_CODE="${{ steps.release_version.outputs.version_code }}"
+          test -s "$APK"
+          unzip -t "$APK" >/dev/null
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -x "$BUILD_TOOLS/apksigner"
+          test -x "$BUILD_TOOLS/zipalign"
+          test -x "$BUILD_TOOLS/aapt"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          "$BUILD_TOOLS/zipalign" -c 4 "$APK"
+          BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='com.devlyon.oaflix' versionCode='$EXPECTED_VERSION_CODE' versionName='$EXPECTED_VERSION_NAME'"
+          echo "$BADGING" | grep -F "sdkVersion:'24'"
+          echo "$BADGING" | grep -F "targetSdkVersion:'35'"
+          sha256sum "$APK"
+          echo "APK archive, Android signing, alignment, package ID and version verified."
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.release_version.outputs.version_name }}
+          name: OAFLIX v${{ steps.release_version.outputs.version_name }}
+          generate_release_notes: true
+          files: android/app/build/outputs/apk/release/app-release.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish latest update manifest
+        env:
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version_name }}
+          RELEASE_VERSION_CODE: ${{ steps.release_version.outputs.version_code }}
+          RELEASE_MANDATORY: ${{ github.event.inputs.mandatory_update || 'false' }}
+        run: |
+          cat > update.json <<EOF
+          {
+            "version": "${RELEASE_VERSION}",
+            "versionCode": ${RELEASE_VERSION_CODE},
+            "mandatory": ${RELEASE_MANDATORY},
+            "apkUrl": "https://github.com/trademonarchcodes/oaflix-android/releases/download/v${RELEASE_VERSION}/app-release.apk"
+          }
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git reset --hard origin/main
+            cat > update.json <<EOF
+          {
+            "version": "${RELEASE_VERSION}",
+            "mandatory": ${RELEASE_MANDATORY},
+            "apkUrl": "https://github.com/trademonarchcodes/oaflix-android/releases/download/v${RELEASE_VERSION}/app-release.apk"
+          }
+          EOF
+            git add update.json
+            git commit -m "Update Viewer release manifest for v${RELEASE_VERSION}" || true
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            sleep $((attempt * 2))
+          done
+          echo "Could not publish update manifest after retries."
+          exit 1
+ | sort -V | tail -n 1)"
+            CURRENT_VERSION="${LATEST_TAG#v}"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT_VERSION"
+            VERSION_NAME="${MAJOR}.${MINOR}.$((PATCH + 1))"
+            CURRENT_CODE="$(curl -fsSL https://raw.githubusercontent.com/trademonarchcodes/oaflix-android/main/update.json | jq -r '.versionCode // 59')"
+            VERSION_CODE="$((CURRENT_CODE + 1))"
+          fi
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Preparing OAFLIX v$VERSION_NAME (versionCode $VERSION_CODE)"
+
       - name: Prevent release tag reuse
         env:
-          RELEASE_VERSION: ${{ github.event.inputs.version_name || '1.3.48' }}
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version_name }}
         run: |
           if git ls-remote --exit-code --tags origin "refs/tags/v${RELEASE_VERSION}" >/dev/null 2>&1; then
             echo "Release tag v${RELEASE_VERSION} already exists; refusing to overwrite it."
@@ -96,16 +244,16 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          OAFLIX_VERSION_NAME: ${{ github.event.inputs.version_name || '1.3.48' }}
-          OAFLIX_VERSION_CODE: ${{ github.event.inputs.version_code || '59' }}
+          OAFLIX_VERSION_NAME: ${{ steps.release_version.outputs.version_name }}
+          OAFLIX_VERSION_CODE: ${{ steps.release_version.outputs.version_code }}
         run: gradle assembleRelease --no-daemon
 
       - name: Verify release APK integrity, signature, alignment and package
         run: |
           set -euo pipefail
           APK="android/app/build/outputs/apk/release/app-release.apk"
-          EXPECTED_VERSION_NAME="${{ github.event.inputs.version_name || '1.3.48' }}"
-          EXPECTED_VERSION_CODE="${{ github.event.inputs.version_code || '59' }}"
+          EXPECTED_VERSION_NAME="${{ steps.release_version.outputs.version_name }}"
+          EXPECTED_VERSION_CODE="${{ steps.release_version.outputs.version_code }}"
           test -s "$APK"
           unzip -t "$APK" >/dev/null
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
@@ -124,8 +272,8 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ github.event.inputs.version_name || '1.3.48' }}
-          name: OAFLIX v${{ github.event.inputs.version_name || '1.3.48' }}
+          tag_name: v${{ steps.release_version.outputs.version_name }}
+          name: OAFLIX v${{ steps.release_version.outputs.version_name }}
           generate_release_notes: true
           files: android/app/build/outputs/apk/release/app-release.apk
         env:
@@ -133,7 +281,7 @@ jobs:
 
       - name: Publish latest update manifest
         env:
-          RELEASE_VERSION: ${{ github.event.inputs.version_name || '1.3.48' }}
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version_name }}
           RELEASE_MANDATORY: ${{ github.event.inputs.mandatory_update || 'false' }}
         run: |
           cat > update.json <<EOF
