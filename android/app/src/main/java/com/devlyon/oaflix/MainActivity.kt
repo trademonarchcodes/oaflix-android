@@ -1042,7 +1042,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Column(Modifier.weight(1f).fillMaxHeight()) {
                                     AppHeader(
-                                        title = if (selectedTab == "Profile") "My OAFLIX" else selectedTab,
+                                        title = when (selectedTab) { "Profile" -> "My OAFLIX"; "Notification Inbox" -> "Notifications"; else -> selectedTab },
                                         onDownloads = { navigateTo("Downloads") },
                                         onNotifications = { navigateTo("Notification Inbox") },
                                         unreadNotifications = viewerNotifications.count { !it.read },
@@ -1482,20 +1482,17 @@ private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: (
         }
         Text(title, color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f), maxLines = 1)
-        IconButton(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.size(44.dp)) {
-            Text(
-                if (refreshing) "…" else "↻",
-                color = Accent,
-                fontSize = 25.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        IconButton(onClick = onDownloads) { Icon(Icons.Filled.Download, contentDescription = "Downloads", tint = White) }
-        IconButton(onClick = onNotifications) {
-            Box {
-                Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = White)
-                if (unreadNotifications > 0) {
-                    Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(RoundedCornerShape(50)).background(Accent))
+        if (title != "Notifications") {
+            IconButton(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.size(44.dp)) {
+                Text(if (refreshing) "…" else "↻", color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            }
+            IconButton(onClick = onDownloads) { Icon(Icons.Filled.Download, contentDescription = "Downloads", tint = White) }
+            IconButton(onClick = onNotifications) {
+                Box {
+                    Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = White)
+                    if (unreadNotifications > 0) {
+                        Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(RoundedCornerShape(50)).background(Accent))
+                    }
                 }
             }
         }
@@ -2782,16 +2779,7 @@ private fun AppSettingsScreen(onNotifications: () -> Unit) {
 
 @Composable
 private fun NotificationInboxScreen(notifications: List<ViewerNotification>, catalogue: List<Movie>, onRead: (String) -> Unit, onOpenUpdate: (String) -> Unit, onOpenMovie: (String) -> Unit, onMarkAllRead: () -> Unit) {
-    val unread = notifications.count { !it.read }
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 20.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Notifications", color = White, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)
-                val summary = if (unread == 0) "You're all caught up." else "$unread unread notification" + if (unread == 1) "" else "s"
-                Text(summary, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-            }
-            if (unread > 0) TextButton(onClick = onMarkAllRead) { Text("MARK ALL READ", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-        }
+    Column(Modifier.fillMaxSize().background(Ink).padding(horizontal = 18.dp)) {
         if (notifications.isEmpty()) {
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Filled.Notifications, contentDescription = null, tint = Accent, modifier = Modifier.size(58.dp))
@@ -2799,16 +2787,24 @@ private fun NotificationInboxScreen(notifications: List<ViewerNotification>, cat
                 Text("New OAFLIX announcements and account notifications will appear here when they're available.", color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp))
             }
         } else {
-            LazyColumn(contentPadding = PaddingValues(top = 18.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+            LazyColumn(contentPadding = PaddingValues(top = 18.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 items(notifications, key = { it.id }) { item ->
                     val relatedMovie = item.movieId?.let { id -> catalogue.firstOrNull { it.id == id } }
-                    Row(Modifier.fillMaxWidth().clickable {
-                        when {
-                            item.id.startsWith("app-update-") -> onOpenUpdate(item.id)
-                            !item.movieId.isNullOrBlank() -> onOpenMovie(item.movieId)
-                            else -> onRead(item.id)
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            when {
+                                item.id.startsWith("app-update-") -> onOpenUpdate(item.id)
+                                !item.movieId.isNullOrBlank() -> onOpenMovie(item.movieId)
+                                else -> onRead(item.id)
+                            }
+                        },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!item.read) {
+                            Box(Modifier.padding(end = 9.dp).size(7.dp).clip(CircleShape).background(Accent))
+                        } else {
+                            Spacer(Modifier.width(16.dp))
                         }
-                    }, verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(112.dp).height(70.dp).clip(RoundedCornerShape(7.dp)).background(Panel)) {
                             if (!relatedMovie?.backdrop.isNullOrBlank() || !relatedMovie?.poster.isNullOrBlank()) {
                                 AsyncImage(model = relatedMovie?.backdrop ?: relatedMovie?.poster, contentDescription = relatedMovie?.title,
@@ -2820,13 +2816,11 @@ private fun NotificationInboxScreen(notifications: List<ViewerNotification>, cat
                             }
                         }
                         Column(Modifier.weight(1f).padding(start = 13.dp)) {
-                            Text(item.title, color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 18.sp, maxLines = 2)
-                            Text(item.message, color = Color(0xFFB8B8B8), fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, modifier = Modifier.padding(top = 5.dp))
-                            Text(java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(item.createdAt)), color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
-                            if (item.id.startsWith("app-update-")) Text("VIEW UPDATE  →", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
-                            else if (!item.movieId.isNullOrBlank()) Text("WATCH NOW  →", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
+                            Text(item.title, color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = 19.sp, maxLines = 2)
+                            Text(item.message, color = Color(0xFFB8B8B8), fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, modifier = Modifier.padding(top = 5.dp))
+                            Text(java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)),
+                                color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
                         }
-                        if (!item.read) Box(Modifier.padding(start = 7.dp).size(7.dp).clip(CircleShape).background(Accent))
                     }
                 }
             }
