@@ -1676,6 +1676,11 @@ private fun HomeScreen(
                             scaleY = heroZoom
                         }
                     )
+                    Image(
+                        painter = painterResource(R.drawable.oaflix_o_watermark),
+                        contentDescription = "OAFLIX",
+                        modifier = Modifier.align(Alignment.TopStart).padding(14.dp).size(30.dp).alpha(0.94f)
+                    )
                     Box(Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
                             0f to Color(0x22000000),
@@ -1871,6 +1876,11 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, onPlay: (Movie) -> U
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
+                    Image(
+                        painter = painterResource(R.drawable.oaflix_o_watermark),
+                        contentDescription = "OAFLIX",
+                        modifier = Modifier.align(Alignment.TopStart).padding(14.dp).size(28.dp).alpha(0.94f)
+                    )
                     Box(Modifier.fillMaxSize().background(
                         Brush.verticalGradient(listOf(Color(0x11000000), Color(0x33000000), Color(0xEE000000)))
                     ))
@@ -1973,10 +1983,15 @@ private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit, badgeLabel:
                         modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = posterZoom; scaleY = posterZoom })
                     Box(Modifier.fillMaxWidth().height(64.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.85f)))))
+                    Image(
+                        painter = painterResource(R.drawable.oaflix_o_watermark),
+                        contentDescription = "OAFLIX",
+                        modifier = Modifier.align(Alignment.TopStart).padding(7.dp).size(21.dp).alpha(0.94f)
+                    )
                     val cardBadge = when { badgeLabel != null -> badgeLabel; movie.featured -> "OAFLIX PICK"; else -> null }
                     if (cardBadge != null) Text(cardBadge, color = White, fontSize = 8.sp,
                         fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp,
-                        modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
                             .clip(RoundedCornerShape(4.dp)).background(Accent.copy(alpha = 0.96f))
                             .padding(horizontal = 7.dp, vertical = 5.dp))
                 }
@@ -2407,8 +2422,8 @@ private fun FullscreenPlayerScreen(
             Image(
                 painter = painterResource(R.drawable.oaflix_o_watermark),
                 contentDescription = "OAFLIX watermark",
-                modifier = Modifier.align(Alignment.TopEnd)
-                    .padding(top = 20.dp, end = 22.dp)
+                modifier = Modifier.align(Alignment.TopStart)
+                    .padding(top = 20.dp, start = 22.dp)
                     .size(34.dp)
                     .alpha(0.82f)
             )
