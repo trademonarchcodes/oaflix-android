@@ -1648,7 +1648,7 @@ private fun HomeScreen(
     var selectedGenre by remember { mutableStateOf("For You") }
     val homepageTitles = if (selectedGenre == "For You") allHomepageTitles else allHomepageTitles.filter { selectedGenre in it.genres }
     // Catalogue API filters out anything not published and admin-approved.
-    val featuredTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.featured && it.isAvailable &&
+    val featuredTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.featured &&
         (selectedGenre == "For You" || selectedGenre in it.genres) }
     val featuredIds = featuredTitles.map { it.id }
     var activeFeaturedIndex by remember(featuredIds) { mutableIntStateOf(0) }
