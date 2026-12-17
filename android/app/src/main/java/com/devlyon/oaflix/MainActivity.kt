@@ -1478,8 +1478,11 @@ private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: (
         if (onBack != null) {
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = White) }
         } else {
-            Text("O", color = Accent, fontSize = 42.sp, lineHeight = 44.sp,
-                fontWeight = FontWeight.Black, modifier = Modifier.padding(end = 12.dp))
+            Image(
+                painter = painterResource(R.drawable.oaflix_brand_mark),
+                contentDescription = "OAFLIX",
+                modifier = Modifier.size(width = 48.dp, height = 44.dp).padding(end = 12.dp)
+            )
         }
         Text(title, color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f), maxLines = 1)
