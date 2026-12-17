@@ -1693,7 +1693,7 @@ private fun HomeScreen(
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 5.dp)) {
                 Box(
-                    Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                    Modifier.fillMaxWidth().height(460.dp)
                         .clip(RoundedCornerShape(17.dp)).background(Panel)
                         .pointerInput(featuredIds, activeFeaturedIndex) {
                             var dragDistance = 0f
@@ -1732,22 +1732,22 @@ private fun HomeScreen(
                             1f to Ink
                         )
                     ))
-                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 17.dp, vertical = 19.dp)) {
+                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp)) {
                         Text(if (hero.featured) "FEATURED ON OAFLIX" else "NOW ON OAFLIX", color = White, fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp)
-                        Text(hero.title.uppercase(), color = White, fontSize = 34.sp, lineHeight = 36.sp,
+                        Text(hero.title.uppercase(), color = White, fontSize = 29.sp, lineHeight = 32.sp,
                             fontWeight = FontWeight.Black, maxLines = 2,
                             modifier = Modifier.padding(top = 5.dp))
                         Text(hero.synopsis?.takeIf { it.isNotBlank() } ?: "Discover ${hero.title} on OAFLIX.",
                             color = Color(0xFFE5E5E5), fontSize = 12.sp, lineHeight = 17.sp,
-                            maxLines = 3, modifier = Modifier.padding(top = 7.dp))
+                            maxLines = 2, modifier = Modifier.padding(top = 6.dp))
                         val details = listOfNotNull(
                             hero.contentRating,
                             hero.genres.takeIf { it.isNotEmpty() }?.take(3)?.joinToString("  •  "),
                             hero.runtimeMinutes?.let { "$it min" }
                         )
                         if (details.isNotEmpty()) Text(details.joinToString("  •  "), color = Color(0xFFE1E1E1),
-                            fontSize = 10.sp, maxLines = 2, modifier = Modifier.padding(top = 8.dp))
+                            fontSize = 9.sp, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
                         if (hero.contentWarnings.isNotEmpty()) Text(
                             "CONTENT INFO  •  ${hero.contentWarnings.take(3).joinToString("  •  ")}",
                             color = Color(0xFFFFD18A), fontSize = 9.sp, maxLines = 1,
@@ -1759,10 +1759,10 @@ private fun HomeScreen(
                                 color = Color(0xFFFFC857), fontSize = 11.sp, fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(top = 10.dp))
                         }
-                        Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(top = 11.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (hero.isAvailable) {
                                 Button(
-                                    onClick = { if ((positions[hero.id] ?: 0L) > 30_000L) onResume(hero) else onMovie(hero) }, modifier = Modifier.weight(1f).height(49.dp),
+                                    onClick = { if ((positions[hero.id] ?: 0L) > 30_000L) onResume(hero) else onMovie(hero) }, modifier = Modifier.weight(1f).height(44.dp),
                                     shape = RoundedCornerShape(5.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Color.Black)
                                 ) {
@@ -1787,7 +1787,7 @@ private fun HomeScreen(
                     }
                 }
                 if (featuredTitles.size > 1) {
-                    Row(Modifier.fillMaxWidth().padding(top = 11.dp, bottom = 3.dp),
+                    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp).height(14.dp),
                         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         featuredTitles.forEachIndexed { index, _ ->
                             Box(Modifier.padding(horizontal = 3.dp)
