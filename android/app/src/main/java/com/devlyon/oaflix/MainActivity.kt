@@ -2963,7 +2963,8 @@ private fun FullscreenPlayerScreen(
         }
         val secondsLeft = nextCountdownSeconds
         if (!locked && hasNext && movie.contentType == "episode" && secondsLeft != null && playbackMessage.isBlank() && !showLoadingSpinner) {
-            val progress = if (autoPlayNext) ((20 - secondsLeft) / 20f).coerceIn(0f, 1f) else 0f
+            val countdownLength = ViewerPlaybackPolicy.NEXT_COUNTDOWN_SECONDS
+            val progress = if (autoPlayNext) ((countdownLength - secondsLeft) / countdownLength.toFloat()).coerceIn(0f, 1f) else 0f
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 112.dp)
                     .width(218.dp).clip(RoundedCornerShape(12.dp))

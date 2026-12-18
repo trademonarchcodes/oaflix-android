@@ -27,8 +27,18 @@ class ViewerPlaybackPolicyTest {
     }
 
     @Test fun countdownTracksFeaturePositionAndDisappearsAfterRewind() {
-        assertEquals(15, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 68_000L))
-        assertEquals(15, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 68_000L))
+        assertNull(ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 68_000L))
+        assertNull(ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 77_999L))
+        assertEquals(5, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 78_000L))
+        assertEquals(5, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 78_001L))
+        assertEquals(5, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 78_001L))
+        assertEquals(4, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 79_000L))
+        assertEquals(3, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 80_000L))
+        assertEquals(2, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 81_000L))
+        assertEquals(1, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 82_000L))
+        assertEquals(1, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 82_999L))
+        assertEquals(0, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 83_000L))
+        assertNull(ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 77_999L))
         assertNull(ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 10_000L))
         assertNull(ViewerPlaybackPolicy.nextHintSeconds(feature, -1L, 0L))
     }

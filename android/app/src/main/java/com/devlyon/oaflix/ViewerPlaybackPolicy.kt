@@ -81,11 +81,13 @@ internal object ViewerPlaybackPolicy {
     ): Boolean = isCurrentSession && open && enabled && hasNext &&
         mediaId == FEATURE && actuallyEnded && !failed
 
+    const val NEXT_COUNTDOWN_SECONDS = 5
+
     /** Display-only hint, recomputed from the actual feature position, never a timer. */
     fun nextHintSeconds(mediaId: String?, durationMs: Long, positionMs: Long): Int? {
         if (mediaId != FEATURE || durationMs <= 0L || positionMs < 0L) return null
         val remaining = (durationMs - positionMs).coerceAtLeast(0L)
-        if (remaining > 20_000L) return null
+        if (remaining > NEXT_COUNTDOWN_SECONDS * 1000L) return null
         return ((remaining + 999L) / 1000L).toInt()
     }
 
