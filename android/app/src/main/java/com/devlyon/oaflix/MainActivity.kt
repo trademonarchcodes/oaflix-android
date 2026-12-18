@@ -193,28 +193,36 @@ class MainActivity : ComponentActivity() {
         return runCatching { NotificationManagerCompat.from(this).notify(80340, notification); true }.getOrDefault(false)
     }
 
-    private fun showReleaseSystemNotification(item: ViewerNotification) {
+    private fun showReleaseSystemNotification(item: ViewerNotification, posterUrl: String?) {
         if (!getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).getBoolean("notify_releases", true)) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
         val intent = android.content.Intent(this, MainActivity::class.java).apply {
             flags = android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("push_movie_id", item.movieId)
+            putExtra("push_notification_id", item.id)
         }
         val pending = android.app.PendingIntent.getActivity(
             this, item.id.hashCode(), intent,
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(this, "oaflix_releases")
+        val id = item.id.hashCode()
+        // FCM may have already posted this release; don't overwrite its banner with polling's text.
+        if (Build.VERSION.SDK_INT >= 23 && getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == id }) return
+        val builder = NotificationCompat.Builder(this, "oaflix_releases_v2")
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(item.title)
             .setContentText(item.message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(item.message))
             .setContentIntent(pending)
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .build()
-        runCatching { NotificationManagerCompat.from(this).notify(item.id.hashCode(), notification) }
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+        Thread {
+            OaflixNotificationArtwork.post(applicationContext, id, builder, item.message) {
+                posterUrl ?: item.movieId?.let { api.notificationPosterUrl(it) }
+            }
+        }.start()
     }
 
     private fun createNotificationChannels() {
@@ -439,7 +447,7 @@ class MainActivity : ComponentActivity() {
                             if (index < 0) {
                                 viewerNotifications.add(0, remote)
                                 if (!remote.read && remote.createdAt >= System.currentTimeMillis() - 120_000L) {
-                                    showReleaseSystemNotification(remote)
+                                    showReleaseSystemNotification(remote, movies.firstOrNull { it.id == remote.movieId }?.poster)
                                 }
                             } else if (remote.read && !viewerNotifications[index].read) {
                                 viewerNotifications[index] = viewerNotifications[index].copy(read = true)
@@ -1711,7 +1719,7 @@ private fun HomeScreen(
                         }
                 ) {
                     AsyncImage(
-                        model = hero.backdrop ?: hero.poster,
+                        model = hero.backdrop?.takeIf { it.isNotBlank() },
                         contentDescription = hero.title,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().graphicsLayer {
@@ -1915,7 +1923,7 @@ private fun ComingSoonRail(
                 Box(Modifier.fillMaxWidth().height(205.dp).clip(RoundedCornerShape(8.dp))
                     .background(Color(0xFF202020)).clickable { onMovie(movie) }) {
                     AsyncImage(
-                        model = movie.poster ?: movie.backdrop,
+                        model = movie.poster,
                         contentDescription = movie.title,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -1971,7 +1979,7 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, onPlay: (Movie) -> U
                         .background(Panel).clickable { onPlay(clip) }
                 ) {
                     AsyncImage(
-                        model = clip.backdrop ?: clip.poster,
+                        model = clip.poster,
                         contentDescription = clip.title,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -2234,7 +2242,7 @@ private fun MovieDetail(
                     .clip(RoundedCornerShape(16.dp)).background(Panel)
             ) {
                 AsyncImage(
-                    model = movie.backdrop?.takeIf { it.isNotBlank() } ?: movie.poster,
+                    model = movie.poster,
                     contentDescription = movie.title,
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -2938,9 +2946,9 @@ private fun NotificationInboxScreen(notifications: List<ViewerNotification>, cat
                             Spacer(Modifier.width(16.dp))
                         }
                         Box(Modifier.width(112.dp).height(70.dp).clip(RoundedCornerShape(7.dp)).background(Panel)) {
-                            if (!relatedMovie?.backdrop.isNullOrBlank() || !relatedMovie?.poster.isNullOrBlank()) {
-                                AsyncImage(model = relatedMovie?.backdrop ?: relatedMovie?.poster, contentDescription = relatedMovie?.title,
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            if (!relatedMovie?.poster.isNullOrBlank()) {
+                                AsyncImage(model = relatedMovie?.poster, contentDescription = relatedMovie?.title,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize())
                             } else {
                                 Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF252525), Color(0xFF101010)))), contentAlignment = Alignment.Center) {
                                     Text("OAFLIX", color = Accent, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)

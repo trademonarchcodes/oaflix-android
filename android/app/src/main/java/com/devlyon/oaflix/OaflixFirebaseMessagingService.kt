@@ -42,7 +42,7 @@ class OaflixFirebaseMessagingService : FirebaseMessagingService() {
             this, (data["notification_id"] ?: System.currentTimeMillis().toString()).hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(this, channelId)
+        val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(body)
@@ -50,7 +50,8 @@ class OaflixFirebaseMessagingService : FirebaseMessagingService() {
             .setContentIntent(pending)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .build()
-        runCatching { NotificationManagerCompat.from(this).notify((data["notification_id"] ?: title).hashCode(), notification) }
+        OaflixNotificationArtwork.post(this, (data["notification_id"] ?: title).hashCode(), builder, body) {
+            data["notification_image_url"] ?: data["movie_id"]?.let { OaflixApi(applicationContext).notificationPosterUrl(it) }
+        }
     }
 }

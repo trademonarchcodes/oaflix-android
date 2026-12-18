@@ -493,6 +493,16 @@ class OaflixApi(context: Context) {
             .header("Prefer", "return=minimal").build())
     }
 
+    fun notificationPosterUrl(movieId: String): String? {
+        if (!movieId.matches(Regex("^[0-9a-fA-F-]{36}$"))) return null
+        val token = validAccessToken()
+        val raw = execute(request("/rest/v1/movies?id=eq.$movieId&select=poster_path,poster_url&is_published=eq.true&moderation_status=eq.approved&archived_at=is.null&limit=1", token).get().build())
+        val rows: List<Map<String, Any?>> = gson.fromJson(raw, object : TypeToken<List<Map<String, Any?>>>() {}.type)
+        val row = rows.firstOrNull() ?: return null
+        val path = row["poster_path"]?.toString()?.takeIf { it.isNotBlank() } ?: return row["poster_url"]?.toString()
+        return signedStorageUrls(listOf(path), token)[path]
+    }
+
     fun releaseNotifications(): List<ViewerNotification> {
         val token = validAccessToken()
         val userId = currentUserId(token)
@@ -595,8 +605,8 @@ class OaflixApi(context: Context) {
         return rows.mapNotNull { row ->
             val id = row["id"]?.toString() ?: return@mapNotNull null
             val posterPath = row["poster_path"]?.toString().orEmpty()
-            val poster = if (posterPath.isNotBlank()) signedUrls[posterPath]
-                else row["poster_url"]?.toString()
+            val poster = posterPath.takeIf { it.isNotBlank() }?.let { signedUrls[it] }
+                ?: row["poster_url"]?.toString()?.takeIf { it.isNotBlank() }
             val videoPath = row["video_path"]?.toString().orEmpty()
             val rawVideo = row["video_url"]?.toString().orEmpty()
             val releaseDate = row["release_date"]?.toString()
