@@ -634,7 +634,7 @@ class OaflixApi(context: Context) {
                 else -> null
             }
 
-            val genres = (row["genres"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
+            val genres = ViewerGenres.unique((row["genres"] as? List<*>)?.mapNotNull { it as? String }.orEmpty())
             val contentWarnings = (row["content_warnings"] as? List<*>)?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotBlank) }.orEmpty()
             val cast = (row["cast_names"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty()
             val playbackSources = (row["playback_sources"] as? List<*>)?.mapNotNull { item ->

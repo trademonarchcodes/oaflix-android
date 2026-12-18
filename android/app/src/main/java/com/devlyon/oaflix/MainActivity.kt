@@ -1644,12 +1644,12 @@ private fun HomeScreen(
 ) {
     val shortClips = movies.filter { it.contentType == "short_clip" && it.isAvailable }
     val allHomepageTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.isAvailable }
-    val availableGenres = allHomepageTitles.flatMap { it.genres }.map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    val availableGenres = ViewerGenres.unique(allHomepageTitles.flatMap { it.genres }).sortedBy { ViewerGenres.key(it) }
     var selectedGenre by remember { mutableStateOf("For You") }
-    val homepageTitles = if (selectedGenre == "For You") allHomepageTitles else allHomepageTitles.filter { selectedGenre in it.genres }
+    val homepageTitles = if (selectedGenre == "For You") allHomepageTitles else allHomepageTitles.filter { ViewerGenres.contains(it.genres, selectedGenre) }
     // Catalogue API filters out anything not published and admin-approved.
     val featuredTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.featured &&
-        (selectedGenre == "For You" || selectedGenre in it.genres) }
+        (selectedGenre == "For You" || ViewerGenres.contains(it.genres, selectedGenre)) }
     val featuredIds = featuredTitles.map { it.id }
     var activeFeaturedIndex by remember(featuredIds) { mutableIntStateOf(0) }
     LaunchedEffect(featuredIds) {
@@ -1882,9 +1882,9 @@ private fun HomeScreen(
         }
         val tasteSeeds = (likedMovies + continueWatching).distinctBy { it.id }
         val tasteIds = tasteSeeds.map { it.id }.toSet()
-        val tasteGenres = tasteSeeds.flatMap { it.genres }.distinct()
+        val tasteGenres = ViewerGenres.unique(tasteSeeds.flatMap { it.genres })
         val recommendations = movies.filter { candidate ->
-            candidate.id !in tasteIds && tasteGenres.any { it in candidate.genres }
+            candidate.id !in tasteIds && tasteGenres.any { ViewerGenres.contains(candidate.genres, it) }
         }.take(12)
         if (recommendations.isNotEmpty()) {
             item { HomeSectionHeading("Recommended for You") }
@@ -2165,13 +2165,13 @@ private fun LoginRevealScreen() {
 @Composable
 private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String) -> Unit, onMovie: (Movie) -> Unit, onRefresh: () -> Unit, refreshing: Boolean) {
     var genre by remember { mutableStateOf("All") }
-    val genres = listOf("All") + movies.flatMap { it.genres }.distinct().sorted()
+    val genres = listOf("All") + ViewerGenres.unique(movies.flatMap { it.genres }).sortedBy { ViewerGenres.key(it) }
     val filtered = movies.filter { movie ->
-        (genre == "All" || genre in movie.genres) &&
+        (genre == "All" || ViewerGenres.contains(movie.genres, genre)) &&
         (query.isBlank() || movie.title.contains(query, true) ||
             (movie.synopsis?.contains(query, true) == true) ||
             (movie.director?.contains(query, true) == true) ||
-            movie.cast.any { it.contains(query, true) })
+            movie.cast.any { it.contains(query, true) } || movie.genres.any { it.contains(query, true) })
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2185,7 +2185,7 @@ private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String)
         }
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(query, onQuery, modifier = Modifier.fillMaxWidth(), singleLine = true,
-            placeholder = { Text("Search titles, cast or directors") }, shape = RoundedCornerShape(14.dp))
+            placeholder = { Text("Search titles, cast, directors or genres") }, shape = RoundedCornerShape(14.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
             items(genres) { item ->
                 FilterChip(selected = genre == item, onClick = { genre = item }, label = { Text(item) })
