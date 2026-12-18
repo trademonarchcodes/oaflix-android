@@ -22,6 +22,8 @@ import androidx.core.app.NotificationCompat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Explore
@@ -46,6 +48,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -69,6 +72,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -308,6 +313,25 @@ class MainActivity : ComponentActivity() {
             var offlineUris by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
             var featureMessage by remember { mutableStateOf("") }
             val offlineManager = remember { OfflineDownloadManager(this@MainActivity) }
+            var startingDownloads by remember { mutableStateOf<Set<String>>(emptySet()) }
+            fun downloadTitle(target: Movie) {
+                if (!MovieDetailPolicy.canPlayFeature(target) || target.id in startingDownloads ||
+                    offlineEntries.any { it.movie.id == target.id }) return
+                startingDownloads = startingDownloads + target.id
+                lifecycleScope.launch {
+                    try {
+                        val url = withContext(Dispatchers.IO) { api.offlineVideoUrl(target) }
+                        featureMessage = withContext(Dispatchers.IO) { offlineManager.enqueue(target, url) }
+                        offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        featureMessage = error.message ?: "Could not start download. Try again."
+                    } finally {
+                        startingDownloads = startingDownloads - target.id
+                    }
+                }
+            }
             var selected by remember { mutableStateOf<Movie?>(null) }
             var playingTrailer by remember { mutableStateOf(false) }
             var isPlayerOpen by remember { mutableStateOf(false) }
@@ -610,8 +634,8 @@ class MainActivity : ComponentActivity() {
                     delay(15_000)
                 }
             }
-            LaunchedEffect(selectedTab) {
-                if (selectedTab == "Downloads" && signedIn) {
+            LaunchedEffect(selectedTab, selected?.id, isPlayerOpen, signedIn) {
+                if (signedIn && (selectedTab == "Downloads" || (selected != null && !isPlayerOpen))) {
                     while (true) {
                         offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
                         offlineUris = offlineEntries.filter { it.status == "Ready" }
@@ -1188,7 +1212,8 @@ class MainActivity : ComponentActivity() {
                             movie = selectedMovie,
                             resumePosition = watchPositions[selectedMovie.id] ?: 0L,
                             isLiked = selectedMovie.id in likedIds,
-                            downloadStatus = offlineEntries.firstOrNull { it.movie.id == selectedMovie.id }?.status,
+                            downloadEntries = offlineEntries.associateBy { it.movie.id },
+                            startingDownloads = startingDownloads,
                             message = featureMessage,
                             playbackMessage = playbackPreparationMessage,
                             hasOfflineVideo = offlineUris[selectedMovie.id] != null,
@@ -1230,16 +1255,7 @@ class MainActivity : ComponentActivity() {
                                     playbackRetry++; isPlayerOpen = true
                                 }
                             },
-                            onDownload = {
-                                val target = selected!!
-                                if (MovieDetailPolicy.canPlayFeature(target)) lifecycleScope.launch {
-                                    try {
-                                        val url = withContext(Dispatchers.IO) { api.offlineVideoUrl(target) }
-                                        featureMessage = withContext(Dispatchers.IO) { offlineManager.enqueue(target, url) }
-                                        offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
-                                    } catch (e: Exception) { featureMessage = e.message ?: "Could not start download." }
-                                }
-                            },
+                            onDownload = ::downloadTitle,
                             onBack = { selected = null; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = false }
                         )
                     } else {
@@ -1467,7 +1483,7 @@ class MainActivity : ComponentActivity() {
                                             when (updateState) {
                                                 UpdateState.AVAILABLE, UpdateState.REQUIRED_AVAILABLE -> updater.downloadUpdate()
                                                 UpdateState.READY_TO_INSTALL -> updater.installPendingUpdate()
-                                                UpdateState.IDLE -> updater.checkForUpdates()
+                                                UpdateState.IDLE, UpdateState.CHECK_FAILED -> updater.checkForUpdates(forceRefresh = true)
                                                 else -> Unit
                                             }
                                         })
@@ -2408,11 +2424,12 @@ private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String)
     }
 }@Composable
 private fun MovieDetail(
-    movie: Movie, resumePosition: Long, isLiked: Boolean, downloadStatus: String?, message: String,
+    movie: Movie, resumePosition: Long, isLiked: Boolean,
+    downloadEntries: Map<String, OfflineEntry>, startingDownloads: Set<String>, message: String,
     playbackMessage: String, hasOfflineVideo: Boolean,
     refreshingEpisodes: Boolean, episodeRefreshError: Boolean, onRefreshEpisodes: () -> Unit,
     relatedItems: List<Movie>, seriesEpisodes: List<Movie>, movieParts: List<Movie>, onOpenContent: (Movie) -> Unit,
-    onToggleLike: () -> Unit, onPlayTrailer: () -> Unit, onPlay: () -> Unit, onDownload: () -> Unit, onBack: () -> Unit
+    onToggleLike: () -> Unit, onPlayTrailer: () -> Unit, onPlay: () -> Unit, onDownload: (Movie) -> Unit, onBack: () -> Unit
 ) {
     val typeLabel = when (movie.contentType) {
         "series" -> "Series"; "episode" -> "Episode"; "documentary" -> "Documentary"
@@ -2494,17 +2511,13 @@ private fun MovieDetail(
                         Text(if (isLiked) "♥  MY LIST" else "＋  MY LIST")
                     }
                 }
+                if (canDownload || downloadEntries[movie.id] != null || movie.id in startingDownloads) {
+                    DetailDownloadButton(movie, downloadEntries[movie.id], movie.id in startingDownloads) { onDownload(movie) }
+                }
                 if (canWatchTrailer) {
                     OutlinedButton(onClick = onPlayTrailer, modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)) {
                         Text("▶  WATCH TRAILER", fontWeight = FontWeight.Bold)
-                    }
-                }
-                if (canDownload) {
-                    Button(onClick = onDownload, enabled = downloadStatus == null,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                        Text(downloadStatus ?: "↓  DOWNLOAD")
                     }
                 }
                 if (!isSeries && movie.isAvailable && !canPlay) {
@@ -2538,7 +2551,7 @@ private fun MovieDetail(
                     modifier = Modifier.padding(horizontal = 18.dp))
             }
             items(movieParts, key = { "part-" + it.id }) { part ->
-                DetailRelatedContentCard(part, onOpenContent)
+                DetailRelatedContentCard(part, downloadEntries[part.id], part.id in startingDownloads, onOpenContent, onDownload)
             }
         }
         if (isSeries) {
@@ -2580,7 +2593,7 @@ private fun MovieDetail(
                 }
             }
             items(visibleSeasonEpisodes, key = { "episode-" + it.id }) { episode ->
-                DetailRelatedContentCard(episode, onOpenContent)
+                DetailRelatedContentCard(episode, downloadEntries[episode.id], episode.id in startingDownloads, onOpenContent, onDownload)
             }
         }
         if (movie.contentType == "episode" || movie.contentType == "movie_part") {
@@ -2603,31 +2616,138 @@ private fun MovieDetail(
 }
 
 @Composable
-private fun DetailRelatedContentCard(movie: Movie, onOpenContent: (Movie) -> Unit) {
+private fun DownloadActionGlyph(state: DownloadDisplayState, size: androidx.compose.ui.unit.Dp, tint: Color) {
+    when (state.phase) {
+        DownloadDisplayPhase.STARTING ->
+            CircularProgressIndicator(modifier = Modifier.size(size), color = tint, strokeWidth = 2.dp)
+        DownloadDisplayPhase.DOWNLOADING -> {
+            if (state.percent != null) {
+                Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.fillMaxSize(),
+                        color = tint, trackColor = White.copy(alpha = 0.12f), strokeWidth = 2.dp)
+                }
+            } else CircularProgressIndicator(modifier = Modifier.size(size), color = tint, strokeWidth = 2.dp)
+        }
+        DownloadDisplayPhase.READY -> Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+        DownloadDisplayPhase.QUEUED, DownloadDisplayPhase.WAITING ->
+            Icon(Icons.Filled.Schedule, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+        DownloadDisplayPhase.AVAILABLE ->
+            Icon(Icons.Filled.Download, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+    }
+}
+
+@Composable
+private fun DetailDownloadButton(movie: Movie, entry: OfflineEntry?, starting: Boolean, onClick: () -> Unit) {
+    val state = ViewerDownloadActionPolicy.display(entry?.status, entry?.progress ?: 0, entry?.progressKnown == true, starting)
+    val tint = if (state.phase == DownloadDisplayPhase.READY) White else Cyan
+    val episode = if (movie.contentType == "episode") "S${movie.seasonNumber ?: 1} · E${movie.episodeNumber ?: 1}" else null
+    val label = if (state.canStart && episode != null) "Download episode" else state.label
+    val description = if (state.phase == DownloadDisplayPhase.READY && episode != null) "$episode · ${state.description}" else state.description
+    val showPercent = state.percent != null && state.phase != DownloadDisplayPhase.READY
+    Surface(
+        onClick = onClick, enabled = state.canStart,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = PanelSoft, contentColor = White,
+        border = BorderStroke(1.dp, if (state.canStart) White.copy(alpha = 0.10f) else Accent.copy(alpha = 0.34f))
+    ) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(Accent.copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center) {
+                    DownloadActionGlyph(state, 25.dp, tint)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(label, color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(description, color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
+                }
+                if (showPercent) Text("${state.percent}%", color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+            if (showPercent) LinearProgressIndicator(
+                progress = { (state.percent ?: 0) / 100f },
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                color = Accent, trackColor = White.copy(alpha = 0.08f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EpisodeDownloadAction(movie: Movie, entry: OfflineEntry?, starting: Boolean, onDownload: (Movie) -> Unit) {
+    val state = ViewerDownloadActionPolicy.display(entry?.status, entry?.progress ?: 0, entry?.progressKnown == true, starting)
+    val tint = if (state.phase == DownloadDisplayPhase.READY) White else Cyan
+    val accessibleLabel = "${state.label}: ${movie.episodeTitle ?: movie.title}" +
+        (state.percent?.takeIf { state.phase != DownloadDisplayPhase.READY }?.let { ", $it percent" } ?: "")
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Surface(
+            onClick = { onDownload(movie) }, enabled = state.canStart,
+            modifier = Modifier.size(48.dp).semantics { contentDescription = accessibleLabel },
+            shape = RoundedCornerShape(12.dp), color = PanelSoft,
+            border = BorderStroke(1.dp, Accent.copy(alpha = if (state.canStart) 0.45f else 0.16f))
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                DownloadActionGlyph(state, 25.dp, tint)
+            }
+        }
+        if (state.phase == DownloadDisplayPhase.DOWNLOADING && state.percent != null)
+            Text("${state.percent}%", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        else if (state.phase == DownloadDisplayPhase.READY)
+            Text("Saved", color = Muted, fontSize = 10.sp)
+        else if (state.phase == DownloadDisplayPhase.WAITING)
+            Text("Paused", color = Muted, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun DetailRelatedContentCard(
+    movie: Movie, entry: OfflineEntry?, starting: Boolean,
+    onOpenContent: (Movie) -> Unit, onDownload: (Movie) -> Unit
+) {
     val artwork = MovieDetailPolicy.artwork(movie)
     val episodeLabel = if (movie.contentType == "episode") "S${movie.seasonNumber ?: 1} · E${movie.episodeNumber ?: 1}" else "PART ${movie.partNumber ?: 1}"
     val title = movie.episodeTitle?.takeIf { it.isNotBlank() } ?: movie.title
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).clickable { onOpenContent(movie) },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = Panel)
     ) {
-        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(
-                Modifier.weight(0.44f).aspectRatio(16f / 9f).clip(RoundedCornerShape(7.dp)).background(PanelSoft),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!artwork.isNullOrBlank()) AsyncImage(model = artwork,
-                    contentDescription = "$title artwork",
-                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize())
-                else Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Muted, modifier = Modifier.size(28.dp))
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // The artwork/title opens playback; the separate trailing control starts a download.
+                Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { onOpenContent(movie) },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        Modifier.weight(0.44f).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(PanelSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!artwork.isNullOrBlank()) AsyncImage(model = artwork,
+                            contentDescription = "$title artwork",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize())
+                        Box(Modifier.size(30.dp).clip(CircleShape).background(Ink.copy(alpha = 0.75f)),
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = "Play $title", tint = White, modifier = Modifier.size(21.dp))
+                        }
+                    }
+                    Column(Modifier.weight(0.56f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(episodeLabel, color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(title, color = White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp,
+                            maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        movie.runtimeMinutes?.let { Text("$it min", color = Muted, fontSize = 11.sp) }
+                    }
+                }
+                if (MovieDetailPolicy.canPlayFeature(movie) || entry != null || starting)
+                    EpisodeDownloadAction(movie, entry, starting, onDownload)
             }
-            Column(Modifier.weight(0.56f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(episodeLabel, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(title, color = White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp)
-                movie.runtimeMinutes?.let { Text("$it min", color = Muted, fontSize = 11.sp) }
+            movie.synopsis?.takeIf { it.isNotBlank() }?.let { synopsis ->
+                Text(synopsis, color = Muted, fontSize = 12.sp, lineHeight = 17.sp,
+                    maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { onOpenContent(movie) })
             }
         }
     }
@@ -3656,7 +3776,7 @@ private fun UpdatesScreen(message: String, state: UpdateState, progress: UpdateD
         UpdateState.DOWNLOADING -> progress?.percent?.let { "DOWNLOADING $it%" } ?: "DOWNLOADING…"
         UpdateState.READY_TO_INSTALL -> "INSTALL UPDATE"
         UpdateState.INSTALLING -> "INSTALLING…"
-        UpdateState.IDLE -> "CHECK FOR UPDATES"
+        UpdateState.IDLE, UpdateState.CHECK_FAILED -> "CHECK FOR UPDATES"
     }
     Column(Modifier.fillMaxSize().padding(22.dp)) {
         Text("App Updates", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)

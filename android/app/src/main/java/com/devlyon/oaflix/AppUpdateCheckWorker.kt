@@ -16,30 +16,16 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 /** Periodically checks the public release manifest even when the Viewer app is not open. */
 class AppUpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try {
-            val request = Request.Builder().url(BuildConfig.UPDATE_MANIFEST_URL)
-                .header("User-Agent", "OAFLIX-Android-Background-Updater")
-                .header("Cache-Control", "no-cache, no-store")
-                .header("Pragma", "no-cache").build()
-            val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
-            val json = client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext Result.retry()
-                Gson().fromJson(response.body?.string() ?: return@withContext Result.retry(), Map::class.java)
-            }
-            val version = json["version"]?.toString()?.removePrefix("v") ?: return@withContext Result.retry()
-            val url = json["apkUrl"]?.toString() ?: return@withContext Result.retry()
-            val uri = Uri.parse(url)
-            if (!version.matches(Regex("""[0-9]+(\.[0-9]+){1,3}""")) || uri.scheme != "https" || uri.host != "github.com" || !uri.path.orEmpty().contains("/releases/download/")) return@withContext Result.failure()
+            val release = UpdateManifestClient.fetch()
+            val version = release.version
             if (compareVersions(version, BuildConfig.VERSION_NAME) > 0) {
                 val prefs = applicationContext.getSharedPreferences("oaflix_app_update_alerts", Context.MODE_PRIVATE)
                 if (prefs.getString("last_notified_version", "") != version) {

@@ -16,7 +16,8 @@ data class OfflineEntry(
     val createdAt: Long,
     val expiresAt: Long = 0L,
     val status: String = "Queued",
-    val progress: Int = 0
+    val progress: Int = 0,
+    val progressKnown: Boolean = false
 )
 
 class OfflineDownloadManager(context: Context) {
@@ -34,6 +35,7 @@ class OfflineDownloadManager(context: Context) {
         prefs.edit().putString("entries", gson.toJson(entries)).apply()
     }
 
+    @Synchronized
     fun enqueue(movie: Movie, url: String): String {
         if (url.isBlank()) return "This title is not available to download yet."
         val entries = read()
@@ -60,6 +62,7 @@ class OfflineDownloadManager(context: Context) {
         return "Download added. It will be available here when complete."
     }
 
+    @Synchronized
     fun list(): List<OfflineEntry> {
         val now = System.currentTimeMillis()
         val kept = mutableListOf<OfflineEntry>()
@@ -68,6 +71,7 @@ class OfflineDownloadManager(context: Context) {
             val cursor: Cursor? = manager.query(DownloadManager.Query().setFilterById(entry.downloadId))
             var status = "Queued"
             var progress = 0
+            var progressKnown = false
             var exists = false
             var completedAt = 0L
             cursor?.use {
@@ -81,7 +85,9 @@ class OfflineDownloadManager(context: Context) {
                     }
                     val downloaded = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
                     val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                    progress = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0
+                    val actualProgress = UpdateDownloadProgress(downloaded, total, state == DownloadManager.STATUS_SUCCESSFUL)
+                    progressKnown = actualProgress.percent != null
+                    progress = actualProgress.percent ?: 0
                     status = when {
                         state == DownloadManager.STATUS_SUCCESSFUL -> "Ready"
                         state == DownloadManager.STATUS_FAILED -> "Failed"
@@ -105,11 +111,11 @@ class OfflineDownloadManager(context: Context) {
                     File(entry.filePath).delete()
                     manager.remove(entry.downloadId)
                 } else {
-                    val updated = entry.copy(expiresAt = expiry, status = status, progress = 100)
+                    val updated = entry.copy(expiresAt = expiry, status = status, progress = 100, progressKnown = true)
                     kept.add(updated); result.add(updated)
                 }
             } else {
-                val updated = entry.copy(status = status, progress = progress)
+                val updated = entry.copy(status = status, progress = progress, progressKnown = progressKnown)
                 kept.add(updated); result.add(updated)
             }
         }
@@ -117,11 +123,13 @@ class OfflineDownloadManager(context: Context) {
         return result
     }
 
+    @Synchronized
     fun localUri(movieId: String): Uri? {
         val entry = list().firstOrNull { it.movie.id == movieId && it.status == "Ready" } ?: return null
         return manager.getUriForDownloadedFile(entry.downloadId)
     }
 
+    @Synchronized
     fun remove(movieId: String) {
         val entries = read()
         val target = entries.firstOrNull { it.movie.id == movieId } ?: return
@@ -129,6 +137,7 @@ class OfflineDownloadManager(context: Context) {
         File(target.filePath).delete()
         write(entries.filterNot { it.movie.id == movieId })
     }
+    @Synchronized
     fun clearAll() {
         read().forEach { entry ->
             manager.remove(entry.downloadId)

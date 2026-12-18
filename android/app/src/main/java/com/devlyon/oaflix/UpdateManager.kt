@@ -18,12 +18,8 @@ import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.install.model.AppUpdateType
 import com.google.android.play.core.install.model.UpdateAvailability
-import com.google.gson.Gson
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
 
-enum class UpdateState { IDLE, CHECKING, AVAILABLE, REQUIRED_AVAILABLE, DOWNLOADING, READY_TO_INSTALL, INSTALLING }
+enum class UpdateState { IDLE, CHECKING, CHECK_FAILED, AVAILABLE, REQUIRED_AVAILABLE, DOWNLOADING, READY_TO_INSTALL, INSTALLING }
 
 data class ReleaseInfo(val version: String, val apkUrl: String, val mandatory: Boolean = false)
 
@@ -31,10 +27,6 @@ class UpdateManager(
     private val context: Context,
     private val onStatus: (String, UpdateState, UpdateDownloadProgress?) -> Unit
 ) {
-    private val http = OkHttpClient.Builder()
-        .callTimeout(30, TimeUnit.SECONDS)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .build()
     private val downloads = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     private val updatePrefs = context.getSharedPreferences("oaflix_updater_download", Context.MODE_PRIVATE)
     @Volatile private var queuedId = -1L
@@ -45,6 +37,9 @@ class UpdateManager(
     private var pendingInstallUri: Uri? = null
     private var lastProgress: UpdateDownloadProgress? = null
     private var installerOpened = false
+    private var checking = false
+    private var checkGeneration = 0L
+    private var checkTimeout: Runnable? = null
     @Suppress("DEPRECATION")
     private val playInstall: Boolean by lazy {
         runCatching {
@@ -62,70 +57,74 @@ class UpdateManager(
     private fun checkStatus(value: String, state: UpdateState) =
         main.post { if (queuedId < 0L) onStatus(value, state, null) }
 
+    private fun finishCheck(token: Long, value: String, state: UpdateState,
+                            applyResult: (() -> Unit)? = null) {
+        main.post {
+            if (!checking || token != checkGeneration) return@post
+            checking = false
+            checkTimeout?.let(main::removeCallbacks)
+            checkTimeout = null
+            if (queuedId >= 0L || pendingInstallUri != null) return@post
+            applyResult?.invoke()
+            onStatus(value, state, null)
+        }
+    }
+
     fun checkForUpdates(forceRefresh: Boolean = false) {
-        // A refresh or sign-in must not replace a running download's real progress.
-        if (queuedId >= 0L || pendingInstallUri != null) return
+        // Startup, sign-in and manual checks share one request. Never replace download progress.
+        if (queuedId >= 0L || pendingInstallUri != null || checking) return
+        if (!playInstall && !forceRefresh) availableRelease?.let { cached ->
+            checkStatus(if (cached.mandatory) "A required OAFLIX ${cached.version} update must be installed."
+                else "OAFLIX ${cached.version} is available. Tap UPDATE to download it.",
+                if (cached.mandatory) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE)
+            return
+        }
+        checking = true
+        val token = ++checkGeneration
+        val errorMessage = "Could not reach the official update service. Check your connection and tap CHECK FOR UPDATES to retry."
+        val deadline = Runnable { finishCheck(token, errorMessage, UpdateState.CHECK_FAILED) }
+        checkTimeout = deadline
+        main.postDelayed(deadline, 18_000L)
         if (playInstall) {
-            status("Checking Google Play for OAFLIX updates…", UpdateState.CHECKING)
+            checkStatus("Checking Google Play for OAFLIX updates…", UpdateState.CHECKING)
             playUpdates.appUpdateInfo
                 .addOnSuccessListener { info ->
-                    playUpdateInfo = info
                     when (info.updateAvailability()) {
                         UpdateAvailability.UPDATE_AVAILABLE -> {
                             val urgent = info.updatePriority() >= 4
-                            status(
+                            finishCheck(token,
                                 if (urgent) "A critical OAFLIX update is ready from Google Play." else "A new OAFLIX version is available on Google Play.",
                                 if (urgent) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE
-                            )
+                            ) { playUpdateInfo = info }
                         }
                         UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS ->
-                            status("Google Play is already updating OAFLIX. Follow the update screen to finish.", UpdateState.DOWNLOADING)
-                        else -> status("You're using the latest OAFLIX version from Google Play.", UpdateState.IDLE)
+                            finishCheck(token, "Google Play is already updating OAFLIX. Follow the update screen to finish.", UpdateState.DOWNLOADING) { playUpdateInfo = info }
+                        else -> finishCheck(token, "You're using the latest OAFLIX version from Google Play.", UpdateState.IDLE) { playUpdateInfo = info }
                     }
                 }
-                .addOnFailureListener { error ->
-                    status(error.message ?: "Google Play could not check for updates. Please try again.", UpdateState.IDLE)
+                .addOnFailureListener {
+                    finishCheck(token, "Google Play could not check for updates. Tap CHECK FOR UPDATES to try again.", UpdateState.CHECK_FAILED)
                 }
-            return
-        }
-        if (!forceRefresh && availableRelease != null) {
-            checkStatus(if (availableRelease!!.mandatory) "A required OAFLIX ${availableRelease!!.version} update must be installed." else "OAFLIX ${availableRelease!!.version} is available. Tap UPDATE to install it.", if (availableRelease!!.mandatory) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE)
             return
         }
         checkStatus("Checking the official OAFLIX release…", UpdateState.CHECKING)
         Thread {
             try {
-                val request = Request.Builder().url(BuildConfig.UPDATE_MANIFEST_URL)
-                    .header("Accept", "application/vnd.github+json")
-                    .header("User-Agent", "OAFLIX-Android-Updater")
-                    .header("Cache-Control", "no-cache, no-store")
-                    .header("Pragma", "no-cache")
-                    .build()
-                val release = http.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) error("Could not check the OAFLIX update manifest (HTTP ${response.code}). Please try again.")
-                    Gson().fromJson(response.body?.string() ?: error("Empty update manifest."), Map::class.java)
+                val release = UpdateManifestClient.fetch {
+                    main.post {
+                        if (checking && checkGeneration == token && queuedId < 0L)
+                            onStatus("Trying the backup update source…", UpdateState.CHECKING, null)
+                    }
                 }
-                val tag = release["version"]?.toString()?.removePrefix("v")
-                    ?: error("The update manifest has no version.")
-                if (!tag.matches(Regex("""[0-9]+(\.[0-9]+){1,3}"""))) error("The update manifest version is invalid.")
-                val url = release["apkUrl"]?.toString()
-                    ?: error("The update manifest has no APK download link.")
-                val mandatory = release["mandatory"]?.toString()?.toBooleanStrictOrNull() ?: false
-                val parsed = Uri.parse(url)
-                if (parsed.scheme != "https" || parsed.host != "github.com" ||
-                    !parsed.path.orEmpty().contains("/releases/download/")) {
-                    error("The release APK link did not pass the security check.")
-                }
-                if (compareVersions(tag, BuildConfig.VERSION_NAME) <= 0) {
-                    availableRelease = null
-                    checkStatus("You're using the latest OAFLIX version.", UpdateState.IDLE)
+                if (compareVersions(release.version, BuildConfig.VERSION_NAME) <= 0) {
+                    finishCheck(token, "You're using the latest OAFLIX version.", UpdateState.IDLE) { availableRelease = null }
                 } else {
-                    availableRelease = ReleaseInfo(tag, url, mandatory)
-                    checkStatus(if (mandatory) "A required OAFLIX $tag update must be installed." else "OAFLIX $tag is available. Tap UPDATE to download it.",
-                        if (mandatory) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE)
+                    finishCheck(token, if (release.mandatory) "A required OAFLIX ${release.version} update must be installed." else
+                        "OAFLIX ${release.version} is available. Tap UPDATE to download it.",
+                        if (release.mandatory) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE) { availableRelease = release }
                 }
-            } catch (e: Exception) {
-                checkStatus(e.message ?: "Update check failed. Please try again.", UpdateState.IDLE)
+            } catch (_: Exception) {
+                finishCheck(token, errorMessage, UpdateState.CHECK_FAILED)
             }
         }.start()
     }
@@ -324,6 +323,10 @@ class UpdateManager(
     }
 
     fun unregister() {
+        checking = false
+        checkGeneration++
+        checkTimeout?.let(main::removeCallbacks)
+        checkTimeout = null
         progressTask?.let(main::removeCallbacks)
         progressTask = null
         receiver?.let { runCatching { context.unregisterReceiver(it) } }
