@@ -38,6 +38,22 @@ class ViewerPlaybackPolicyTest {
         assertEquals(ViewerPlaybackPolicy.Start(0, 0L), ViewerPlaybackPolicy.start(items, null, 0L))
     }
 
+    @Test fun playAndReplayBeginWithBrandEvenWhenOldProgressExists() {
+        assertEquals(ViewerPlaybackPolicy.Start(0, 0L), ViewerPlaybackPolicy.startSession(items, null, 45_000L, false))
+        assertEquals(ViewerPlaybackPolicy.Start(0, 0L), ViewerPlaybackPolicy.startSession(items, null, 5_000L, false))
+        assertFalse(ViewerPlaybackPolicy.shouldResumeFromPlayButton(30_000L))
+        assertTrue(ViewerPlaybackPolicy.shouldResumeFromPlayButton(30_001L))
+    }
+
+    @Test fun explicitResumeShowsBrandThenKeepsFeatureProgress() {
+        assertEquals(ViewerPlaybackPolicy.Start(0, 0L, 45_000L), ViewerPlaybackPolicy.startSession(items, null, 45_000L, true))
+        assertEquals(ViewerPlaybackPolicy.Start(0, 0L, 5_000L), ViewerPlaybackPolicy.startSession(items, null, 5_000L, true))
+        assertEquals(ViewerPlaybackPolicy.Start(0, 45_000L), ViewerPlaybackPolicy.startSession(listOf(feature), null, 45_000L, true))
+        assertEquals(ViewerPlaybackPolicy.Start(2, 20_000L), ViewerPlaybackPolicy.startSession(items, ViewerPlaybackPolicy.Cursor(feature, 20_000L), 0L, false))
+        assertEquals(ViewerPlaybackPolicy.Start(0, 2_000L), ViewerPlaybackPolicy.startSession(items, ViewerPlaybackPolicy.Cursor(intro, 2_000L), 0L, false))
+        assertEquals(ViewerPlaybackPolicy.Start(0, 0L), ViewerPlaybackPolicy.startSession(listOf(ViewerPlaybackPolicy.TRAILER), null, 30_000L, false))
+    }
+
     @Test fun retryAndStreamChangePreserveCurrentItemAndPosition() {
         assertEquals(ViewerPlaybackPolicy.Start(2, 55_000L), ViewerPlaybackPolicy.start(items, ViewerPlaybackPolicy.Cursor(feature, 55_000L), 17_000L))
         assertEquals(ViewerPlaybackPolicy.Start(1, 3_000L), ViewerPlaybackPolicy.start(items, ViewerPlaybackPolicy.Cursor(creator, 3_000L), 0L))

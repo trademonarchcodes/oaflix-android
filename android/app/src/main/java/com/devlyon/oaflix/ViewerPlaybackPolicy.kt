@@ -3,10 +3,25 @@ package com.devlyon.oaflix
 /** The intro playlist and the feature use different clocks. */
 internal object ViewerPlaybackPolicy {
     const val FEATURE = "oaflix-feature"
+    const val BRAND = "oaflix-brand-intro"
     const val TRAILER = "oaflix-trailer"
 
     data class Cursor(val mediaId: String, val positionMs: Long)
-    data class Start(val index: Int, val positionMs: Long)
+    data class Start(val index: Int, val positionMs: Long, val resumeFeatureAfterIntroMs: Long = 0L)
+
+    fun shouldResumeFromPlayButton(savedFeatureMs: Long): Boolean = savedFeatureMs > 30_000L
+
+    /** The official opening leads every new viewing session, even Resume. Restore
+     * saved progress when the playlist naturally reaches the feature. A live cursor
+     * always wins for retry, rendition, captions or audio changes. */
+    fun startSession(items: List<String>, current: Cursor?, savedFeatureMs: Long, resumeRequested: Boolean): Start {
+        val saved = if (resumeRequested) savedFeatureMs.coerceAtLeast(0L) else 0L
+        val brandIndex = items.indexOf(BRAND)
+        val featureIndex = items.indexOf(FEATURE)
+        if (current == null && brandIndex >= 0 && featureIndex > brandIndex)
+            return Start(brandIndex, 0L, saved)
+        return start(items, current, saved)
+    }
 
     fun start(items: List<String>, current: Cursor?, savedFeatureMs: Long): Start {
         require(items.isNotEmpty())

@@ -4,6 +4,7 @@ from pathlib import Path
 from io import BytesIO
 from PIL import Image
 import cairosvg
+from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "android/app/src/main/res"
@@ -20,6 +21,32 @@ def render(size: int) -> Image.Image:
     png = cairosvg.svg2png(bytestring=SVG.encode(), output_width=size, output_height=size)
     return Image.open(BytesIO(png)).convert("RGBA")
 
+def package_svg() -> bytes:
+    """Rasterize the existing glossy adaptive-icon mark on its black background."""
+    ns = "{http://schemas.android.com/apk/res/android}"
+    vector = ET.parse(RES / "drawable/ic_launcher_foreground.xml").getroot()
+    svg = ET.Element("svg", {"xmlns": "http://www.w3.org/2000/svg", "width": "108",
+                             "height": "108", "viewBox": "0 0 108 108"})
+    ET.SubElement(svg, "rect", {"width": "108", "height": "108", "fill": "#080808"})
+    mapping = {"pathData": "d", "fillColor": "fill", "fillType": "fill-rule",
+               "strokeColor": "stroke", "strokeAlpha": "stroke-opacity",
+               "strokeWidth": "stroke-width", "strokeLineCap": "stroke-linecap"}
+    for original in vector.findall("path"):
+        attrs = {}
+        for source, target in mapping.items():
+            value = original.get(ns + source)
+            if value is None:
+                continue
+            if value == "@android:color/transparent":
+                value = "none"
+            elif value == "evenOdd":
+                value = "evenodd"
+            elif source in ("fillColor", "strokeColor") and value.startswith("#") and len(value) == 9:
+                value = "#" + value[3:]  # All existing foreground colors are opaque.
+            attrs[target] = value
+        ET.SubElement(svg, "path", attrs)
+    return ET.tostring(svg, encoding="utf-8")
+
 def main() -> None:
     # Keep the existing artwork preview resource in sync too.
     (RES / "drawable").mkdir(parents=True, exist_ok=True)
@@ -28,7 +55,11 @@ def main() -> None:
     for density, size in SIZES.items():
         folder = RES / f"mipmap-{density}"
         folder.mkdir(parents=True, exist_ok=True)
-        render(size).save(folder / "ic_launcher.png", optimize=True)
+        rendered = render(size)
+        rendered.save(folder / "ic_launcher.png", optimize=True)
+        # A bitmap-only resource for package installers and OEM security scanners.
+        package = cairosvg.svg2png(bytestring=package_svg(), output_width=size, output_height=size)
+        Image.open(BytesIO(package)).convert("RGBA").save(folder / "ic_launcher_package.png", optimize=True)
 
     # Status-bar notification icons must be monochrome; derive the glyph from
     # the same Studio mark while keeping the Android-required transparent field.
