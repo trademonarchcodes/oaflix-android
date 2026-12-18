@@ -6,6 +6,8 @@ on:
     paths:
       - "android/**"
       - ".github/workflows/android-release.yml"
+      - "scripts/generate_launcher_icons.py"
+      - "scripts/verify_studio_launcher.sh"
   workflow_dispatch:
     inputs:
       version_name:
@@ -101,34 +103,13 @@ jobs:
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/oaflix-release.jks"
           test -s "$RUNNER_TEMP/oaflix-release.jks"
 
-      - name: Generate launcher icons from the exact original OAFLIX logo
+      - name: Generate unchanged in-app and notification artwork
         run: |
           python3 -m pip install --quiet pillow cairosvg
           python3 scripts/generate_launcher_icons.py
 
-      - name: Verify launcher resources
-        run: |
-          test -s android/app/src/main/res/drawable/oaflix_logo.png
-          test -s android/app/src/main/res/drawable/ic_launcher_foreground.xml
-          test -s android/app/src/main/res/drawable-nodpi/ic_stat_oaflix.png
-          test -s android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
-          grep -q 'android:label="OAFLIX"' android/app/src/main/AndroidManifest.xml
-          grep -q 'android:icon="@mipmap/ic_launcher_package"' android/app/src/main/AndroidManifest.xml
-          grep -q 'android:roundIcon="@mipmap/ic_launcher_package"' android/app/src/main/AndroidManifest.xml
-          python3 - <<'PY'
-          from pathlib import Path
-          from PIL import Image
-          for density, size in {"mdpi":48,"hdpi":72,"xhdpi":96,"xxhdpi":144,"xxxhdpi":192}.items():
-              path = Path(f"android/app/src/main/res/mipmap-{density}/ic_launcher_package.png")
-              with Image.open(path) as icon:
-                  assert icon.format == "PNG" and icon.size == (size, size), path
-                  icon.verify()
-          PY
-          grep -q '@drawable/ic_launcher_foreground' android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            test -s "android/app/src/main/res/mipmap-$density/ic_launcher.png"
-            test -s "android/app/src/main/res/mipmap-$density/ic_launcher_package.png"
-          done
+      - name: Verify exact Studio launcher resources
+        run: bash scripts/verify_studio_launcher.sh
 
       - name: Build signed release APK
         working-directory: android
@@ -163,8 +144,13 @@ jobs:
           # filename is preserved in badging. Record the actual compiled resource.
           echo "$BADGING" | grep -E '^application(-icon-[0-9]+)?:' || true
           "$BUILD_TOOLS/aapt2" dump resources "$APK" > "$RUNNER_TEMP/oaflix-apk-resources.txt"
-          grep -A 7 'mipmap/ic_launcher_package' "$RUNNER_TEMP/oaflix-apk-resources.txt"
-          "$BUILD_TOOLS/aapt" dump xmltree "$APK" AndroidManifest.xml | grep -E 'android:(roundIcon|icon)\('
+          ICON_ID="$(awk '$1 == "resource" && $3 == "mipmap/ic_launcher" {print $2; exit}' "$RUNNER_TEMP/oaflix-apk-resources.txt")"
+          test -n "$ICON_ID"
+          grep -A 5 -E 'mipmap/ic_launcher$' "$RUNNER_TEMP/oaflix-apk-resources.txt"
+          MANIFEST_TREE="$("$BUILD_TOOLS/aapt" dump xmltree "$APK" AndroidManifest.xml)"
+          echo "$MANIFEST_TREE" | grep -F "android:icon(0x01010002)=@$ICON_ID"
+          echo "$MANIFEST_TREE" | grep -F "android:roundIcon(0x0101052c)=@$ICON_ID"
+          echo "Both APK icon references resolve to the shared Studio launcher resource."
           sha256sum "$APK"
           echo "APK archive, Android signing, alignment, package ID and version verified."
 

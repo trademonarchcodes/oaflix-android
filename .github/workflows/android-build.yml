@@ -4,11 +4,13 @@ on:
     paths:
       - "android/**"
       - "scripts/generate_launcher_icons.py"
+      - "scripts/verify_studio_launcher.sh"
       - ".github/workflows/android-build.yml"
   push:
     paths:
       - "android/**"
       - "scripts/generate_launcher_icons.py"
+      - "scripts/verify_studio_launcher.sh"
       - ".github/workflows/android-build.yml"
   workflow_dispatch:
 permissions:
@@ -30,19 +32,14 @@ jobs:
       - name: Run Android unit tests
         working-directory: android
         run: gradle testDebugUnitTest --no-daemon
-      - name: Generate launcher icons from the exact original OAFLIX logo
+      - name: Generate unchanged in-app and notification artwork
         run: |
           python3 -m pip install --quiet pillow cairosvg
           python3 scripts/generate_launcher_icons.py
-      - name: Verify launcher resources
-        run: |
-          test -s android/app/src/main/res/drawable/oaflix_logo.png
-          test -s android/app/src/main/res/drawable/ic_launcher_foreground.xml
-          grep -q '@drawable/ic_launcher_foreground' android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            test -s "android/app/src/main/res/mipmap-$density/ic_launcher.png"
-            test -s "android/app/src/main/res/mipmap-$density/ic_launcher_package.png"
-          done
+
+      - name: Verify exact Studio launcher resources
+        run: bash scripts/verify_studio_launcher.sh
+
       - name: Build standalone APK
         working-directory: android
         run: gradle assembleDebug --no-daemon
