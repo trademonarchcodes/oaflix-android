@@ -317,6 +317,8 @@ class MainActivity : ComponentActivity() {
             var resolvedSubtitleUrl by remember { mutableStateOf<String?>(null) }
             var resolvedSubtitleLabel by remember { mutableStateOf("Subtitles") }
             var resolvedSubtitleLanguage by remember { mutableStateOf("en") }
+            var resolvedSubtitleMime by remember { mutableStateOf(androidx.media3.common.MimeTypes.TEXT_VTT) }
+            var subtitlePlaybackMessage by remember { mutableStateOf("") }
             var playerQuality by remember { mutableStateOf(getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).getString("video_quality", "Auto") ?: "Auto") }
             var subtitleSelection by remember { mutableStateOf("auto") }
             var audioSelection by remember { mutableStateOf<String?>(null) }
@@ -328,6 +330,7 @@ class MainActivity : ComponentActivity() {
             var playerBrightness by remember { mutableFloatStateOf((window.attributes.screenBrightness.takeIf { it >= 0f } ?: 0.65f).coerceIn(0.1f, 1f)) }
             var playerVolume by remember { mutableFloatStateOf((audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)).coerceIn(0f, 1f)) }
             var query by remember { mutableStateOf("") }
+            var discoverGenre by remember { mutableStateOf<String?>(null) }
             var selectedTab by remember { mutableStateOf("Home") }
             LaunchedEffect(pendingPushMovieId, movies) {
                 val pushMovieId = pendingPushMovieId
@@ -352,6 +355,15 @@ class MainActivity : ComponentActivity() {
                 if (screen == selectedTab) return
                 screenBackStack.add(selectedTab)
                 selectedTab = screen
+            }
+            fun openGenre(genre: String) {
+                query = ""
+                discoverGenre = genre
+                navigateTo("Discover")
+            }
+            fun openDiscover() {
+                discoverGenre = null
+                navigateTo("Discover")
             }
             fun goBack() {
                 if (selected != null) { selected = null; playingTrailer = false; return }
@@ -561,6 +573,7 @@ class MainActivity : ComponentActivity() {
                 resolvedBrandIntroUrl = null
                 resolvedCreatorIntroUrl = null
                 resolvedSubtitleUrl = null
+                subtitlePlaybackMessage = ""
                 playbackPreparationMessage = ""
                 val movie = selected ?: return@LaunchedEffect
                 val trailerMode = playingTrailer
@@ -587,7 +600,7 @@ class MainActivity : ComponentActivity() {
                     ?: movie.playbackSources.filter { it.path.isNotBlank() }.minByOrNull { it.height }
                 val selectedAudioTrack = movie.audioTracks.firstOrNull { it.path == audioSelection }
                 val featurePath = if (playingTrailer) movie.trailerPath else selectedAudioTrack?.path ?: rendition?.path ?: movie.videoPath
-                val subtitleTrack = if (playingTrailer || subtitleSelection == "off") null else if (subtitleSelection == "auto") movie.subtitles.firstOrNull { it.language.substringBefore("-").equals(java.util.Locale.getDefault().language, true) } else movie.subtitles.firstOrNull { it.path == subtitleSelection }
+                val subtitleTrack = ViewerSubtitlePolicy.choose(movie.subtitles, subtitleSelection, java.util.Locale.getDefault().language, trailerMode)
                 try {
                     val urls = withContext(Dispatchers.IO) {
                         val feature = if (playingTrailer) {
@@ -599,7 +612,10 @@ class MainActivity : ComponentActivity() {
                         }
                         val brand = if (!playingTrailer) movie.brandIntroVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
                         val creator = if (!playingTrailer) movie.introVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
-                        val subtitle = subtitleTrack?.path?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) }
+                        // An unavailable caption must not prevent the main video from playing.
+                        val subtitle = subtitleTrack?.path?.takeIf { it.isNotBlank() }?.let { path ->
+                            runCatching { api.signedMediaUrl(path) }.getOrNull()
+                        }
                         listOf(feature, brand, creator, subtitle)
                     }
                     if (selected?.id == movie.id && playingTrailer == trailerMode) {
@@ -609,7 +625,9 @@ class MainActivity : ComponentActivity() {
                         resolvedSubtitleUrl = urls[3]
                         if (subtitleTrack != null) {
                             resolvedSubtitleLabel = subtitleTrack.label
-                            resolvedSubtitleLanguage = subtitleTrack.language
+                            resolvedSubtitleLanguage = ViewerSubtitlePolicy.languageCode(subtitleTrack.language)
+                            resolvedSubtitleMime = ViewerSubtitlePolicy.mimeType(subtitleTrack.path)
+                            if (urls[3].isNullOrBlank()) subtitlePlaybackMessage = "Could not load subtitles. Select the language again to retry."
                         }
                         if (urls[0].isNullOrBlank()) {
                             playbackPreparationMessage = if (trailerMode) "Could not prepare the trailer. Tap Watch Trailer to retry." else "Could not prepare this video. Tap Play to retry."
@@ -780,7 +798,7 @@ class MainActivity : ComponentActivity() {
                     if (!playingTrailer && !resolvedSubtitleUrl.isNullOrBlank()) {
                         setSubtitleConfigurations(listOf(
                             MediaItem.SubtitleConfiguration.Builder(Uri.parse(resolvedSubtitleUrl))
-                                .setMimeType(androidx.media3.common.MimeTypes.TEXT_VTT)
+                                .setMimeType(resolvedSubtitleMime)
                                 .setLanguage(resolvedSubtitleLanguage)
                                 .setLabel(resolvedSubtitleLabel)
                                 .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT)
@@ -789,9 +807,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }.build()
                 items += featureItem
-                activePlayer.setMediaItems(items, true)
+                // Keep the current playlist item and position when changing captions/audio.
+                val previousId = activePlayer.currentMediaItem?.mediaId
+                val previousIndex = items.indexOfFirst { it.mediaId == previousId }
+                val previousPosition = activePlayer.currentPosition.coerceAtLeast(0L)
+                val shouldPlay = isPlayerOpen && (previousId == null || activePlayer.playWhenReady)
+                activePlayer.trackSelectionParameters = activePlayer.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, playingTrailer || subtitleSelection == "off")
+                    .setPreferredTextLanguage(if (resolvedSubtitleUrl.isNullOrBlank()) null else resolvedSubtitleLanguage)
+                    .build()
+                if (previousIndex >= 0) activePlayer.setMediaItems(items, previousIndex, previousPosition)
+                else activePlayer.setMediaItems(items, true)
                 activePlayer.prepare()
-                activePlayer.playWhenReady = isPlayerOpen
+                activePlayer.playWhenReady = shouldPlay
             }
             fun closePlayerAndSave() {
                 val active = player
@@ -989,8 +1017,11 @@ class MainActivity : ComponentActivity() {
                                 playerQuality = value
                                 getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).edit().putString("video_quality", value).apply()
                             },
-                            subtitles = currentMovie.subtitles, subtitleSelection = subtitleSelection, onSubtitle = { value ->
-                                player?.let { p -> watchPositions = watchPositions + (currentMovie.id to p.currentPosition) }; subtitleSelection = value
+                            subtitles = if (playingTrailer) emptyList() else currentMovie.subtitles, subtitleSelection = subtitleSelection,
+                            subtitleMessage = subtitlePlaybackMessage, onSubtitle = { value ->
+                                player?.takeIf { it.currentMediaItem?.mediaId == "oaflix-feature" }?.let { p -> watchPositions = watchPositions + (currentMovie.id to p.currentPosition) }
+                                if (subtitleSelection == value && subtitlePlaybackMessage.isNotBlank()) playbackRetry++
+                                else subtitleSelection = value
                             },
                             audioTracks = currentMovie.audioTracks, audioSelection = audioSelection, onAudio = { value ->
                                 player?.let { p -> watchPositions = watchPositions + (currentMovie.id to p.currentPosition) }; audioSelection = value
@@ -1111,17 +1142,18 @@ class MainActivity : ComponentActivity() {
                             Row(Modifier.fillMaxSize()) {
                                 if (wide) Sidebar(selectedTab, profileAvatar) {
                                     screenBackStack.clear()
+                                    if (it == "Discover") discoverGenre = null
                                     selectedTab = it
                                 }
                                 Column(Modifier.weight(1f).fillMaxHeight()) {
                                     AppHeader(
-                                        title = when (selectedTab) { "Profile" -> "My OAFLIX"; "Notification Inbox" -> "Notifications"; else -> selectedTab },
+                                        title = when (selectedTab) { "Profile" -> "My OAFLIX"; "Notification Inbox" -> "Notifications"; "Discover" -> discoverGenre ?: "Discover"; else -> selectedTab },
                                         onDownloads = { navigateTo("Downloads") },
                                         onNotifications = { navigateTo("Notification Inbox") },
                                         unreadNotifications = viewerNotifications.count { !it.read },
                                         refreshing = busy,
                                         onRefresh = { refreshViewerData() },
-                                        onBack = if (selectedTab in listOf("Account", "History", "App Updates", "App Settings", "Help", "Notification Inbox", "Notification Preferences", "Edit Profile", "Viewer Feedback", "Become a Creator")) ({ goBack() }) else null
+                                        onBack = if ((selectedTab == "Discover" && screenBackStack.isNotEmpty()) || selectedTab in listOf("Account", "History", "App Updates", "App Settings", "Help", "Notification Inbox", "Notification Preferences", "Edit Profile", "Viewer Feedback", "Become a Creator")) ({ goBack() }) else null
                                     )
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                     when (selectedTab) {
@@ -1146,12 +1178,12 @@ class MainActivity : ComponentActivity() {
                                                         featureMessage = if (next) "Release reminder saved." else "Release reminder cancelled."
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not update your reminder." }
                                                 }
-                                            }, { selectedTab = "Discover" }, { selectedTab = "Shorts" }
+                                            }, { openDiscover() }, { selectedTab = "Shorts" }, { openGenre(it) }
                                         )
                                         "Shorts" -> ShortsScreen(movies.filter { it.contentType == "short_clip" && it.isAvailable }, busy) { movie ->
                                             selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = ""
                                         }
-                                        "Discover" -> DiscoverScreen(movies, query, { query = it }, { selected = it }, {
+                                        "Discover" -> DiscoverScreen(movies, query, { query = it }, discoverGenre, { discoverGenre = it }, { selected = it }, {
                                              refreshViewerData()
                                          }, busy)
                                         "My List" -> MovieCollectionScreen(
@@ -1381,7 +1413,7 @@ class MainActivity : ComponentActivity() {
                                                     featureMessage = if (next) "Release reminder saved." else "Release reminder cancelled."
                                                 } catch (e: Exception) { featureMessage = e.message ?: "Could not update your reminder." }
                                             }
-                                        }, { selectedTab = "Discover" }, { selectedTab = "Shorts" })
+                                        }, { openDiscover() }, { selectedTab = "Shorts" }, { openGenre(it) })
                                     }
                                     if (signedIn && showFirstRunTour && tourPaused) {
                                         Surface(
@@ -1417,6 +1449,7 @@ class MainActivity : ComponentActivity() {
                                     if (!wide) {
                                         FloatingViewerNavigation(selectedTab, profileAvatar) {
                                             screenBackStack.clear()
+                                            if (it == "Discover") discoverGenre = null
                                             selectedTab = it
                                         }
                                     }
@@ -1711,16 +1744,14 @@ private fun Sidebar(selected: String, avatarUrl: String, onSelect: (String) -> U
 private fun HomeScreen(
     movies: List<Movie>, continueWatching: List<Movie>, positions: Map<String, Long>,
     likedMovies: List<Movie>, reminderIds: Set<String>, busy: Boolean, error: String, onMovie: (Movie) -> Unit,
-    onResume: (Movie) -> Unit, onToggleLike: (Movie) -> Unit, onToggleReminder: (Movie) -> Unit, onDiscover: () -> Unit, onShorts: () -> Unit
+    onResume: (Movie) -> Unit, onToggleLike: (Movie) -> Unit, onToggleReminder: (Movie) -> Unit, onDiscover: () -> Unit, onShorts: () -> Unit, onGenre: (String) -> Unit
 ) {
     val shortClips = movies.filter { it.contentType == "short_clip" && it.isAvailable }
     val allHomepageTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.isAvailable }
     val availableGenres = ViewerGenres.unique(allHomepageTitles.flatMap { it.genres }).sortedBy { ViewerGenres.key(it) }
-    var selectedGenre by remember { mutableStateOf("For You") }
-    val homepageTitles = if (selectedGenre == "For You") allHomepageTitles else allHomepageTitles.filter { ViewerGenres.contains(it.genres, selectedGenre) }
+    val homepageTitles = allHomepageTitles
     // Catalogue API filters out anything not published and admin-approved.
-    val featuredTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.featured &&
-        (selectedGenre == "For You" || ViewerGenres.contains(it.genres, selectedGenre)) }
+    val featuredTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.featured }
     val featuredIds = featuredTitles.map { it.id }
     var activeFeaturedIndex by remember(featuredIds) { mutableIntStateOf(0) }
     LaunchedEffect(featuredIds) {
@@ -1752,10 +1783,10 @@ private fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     item {
-                        GenrePill("For You", selectedGenre == "For You") { selectedGenre = "For You" }
+                        GenrePill("For You", true) { /* Already on the For You page. */ }
                     }
                     items(availableGenres.take(14)) { genre ->
-                        GenrePill(genre, selectedGenre == genre) { selectedGenre = genre }
+                        GenrePill(genre, false) { onGenre(genre) }
                     }
                 }
             }
@@ -2234,11 +2265,9 @@ private fun LoginRevealScreen() {
 }
 
 @Composable
-private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String) -> Unit, onMovie: (Movie) -> Unit, onRefresh: () -> Unit, refreshing: Boolean) {
-    var genre by remember { mutableStateOf("All") }
-    val genres = listOf("All") + ViewerGenres.unique(movies.flatMap { it.genres }).sortedBy { ViewerGenres.key(it) }
-    val filtered = movies.filter { movie ->
-        (genre == "All" || ViewerGenres.contains(movie.genres, genre)) &&
+private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String) -> Unit, genre: String?, onGenre: (String?) -> Unit, onMovie: (Movie) -> Unit, onRefresh: () -> Unit, refreshing: Boolean) {
+    val genres = ViewerGenres.unique(movies.flatMap { it.genres }).sortedBy { ViewerGenres.key(it) }
+    val filtered = ViewerGenres.filter(movies, genre).filter { movie ->
         (query.isBlank() || movie.title.contains(query, true) ||
             (movie.synopsis?.contains(query, true) == true) ||
             (movie.director?.contains(query, true) == true) ||
@@ -2247,8 +2276,8 @@ private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String)
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Discover", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Find something extraordinary.", color = Muted, modifier = Modifier.padding(top = 4.dp))
+                Text(genre ?: "Discover", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+                Text(if (genre == null) "Find something extraordinary." else "${filtered.size} matching titles", color = Muted, modifier = Modifier.padding(top = 4.dp))
             }
             TextButton(onClick = onRefresh, enabled = !refreshing) {
                 Text(if (refreshing) "SYNCING…" else "REFRESH", color = Cyan, fontSize = 10.sp)
@@ -2258,8 +2287,9 @@ private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String)
         OutlinedTextField(query, onQuery, modifier = Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text("Search titles, cast, directors or genres") }, shape = RoundedCornerShape(14.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+            item { FilterChip(selected = genre == null, onClick = { onGenre(null) }, label = { Text("All") }) }
             items(genres) { item ->
-                FilterChip(selected = genre == item, onClick = { genre = item }, label = { Text(item) })
+                FilterChip(selected = genre?.let { ViewerGenres.key(it) == ViewerGenres.key(item) } == true, onClick = { onGenre(item) }, label = { Text(item) })
             }
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2499,7 +2529,7 @@ private fun DetailRelatedContentCard(movie: Movie, onOpenContent: (Movie) -> Uni
 @Composable
 private fun FullscreenPlayerScreen(
     movie: Movie, player: ExoPlayer?, quality: String, onQuality: (String) -> Unit,
-    subtitles: List<ViewerSubtitle>, subtitleSelection: String, onSubtitle: (String) -> Unit,
+    subtitles: List<ViewerSubtitle>, subtitleSelection: String, subtitleMessage: String, onSubtitle: (String) -> Unit,
     audioTracks: List<ViewerAudioTrack>, audioSelection: String?, onAudio: (String?) -> Unit,
     playbackSpeed: Float, onSpeed: (Float) -> Unit, hasNext: Boolean, nextLabel: String,
     autoPlayNext: Boolean, onAutoPlayNext: (Boolean) -> Unit, locked: Boolean, onLock: () -> Unit,
@@ -2674,6 +2704,10 @@ private fun FullscreenPlayerScreen(
             if (view.player !== player) view.player = player
             view.useController = false
             view.hideController()
+            view.subtitleView?.apply {
+                visibility = android.view.View.VISIBLE
+                setBottomPaddingFraction(if (controlsVisible && !locked) 0.22f else 0.08f)
+            }
             view.post { gestureViewWidth = view.width; gestureViewHeight = view.height }
             view.setOnTouchListener { _, event -> if (latestLocked) true else gestureDetector.onTouchEvent(event) }
         })
@@ -2763,7 +2797,20 @@ private fun FullscreenPlayerScreen(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box { Text("QUALITY", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { qualityOpen = true }.padding(6.dp)); DropdownMenu(expanded = qualityOpen, onDismissRequest = { qualityOpen = false }) { listOf("Auto", "Data Saver", "Standard", "High").forEach { item -> DropdownMenuItem(text = { Text(item) }, onClick = { onQuality(item); qualityOpen = false }) } } }
-                    Box { Text("SUBS", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { subtitlesOpen = true }.padding(6.dp)); DropdownMenu(expanded = subtitlesOpen, onDismissRequest = { subtitlesOpen = false }) { DropdownMenuItem(text = { Text("Auto") }, onClick = { onSubtitle("auto"); subtitlesOpen = false }); DropdownMenuItem(text = { Text("Off") }, onClick = { onSubtitle("off"); subtitlesOpen = false }); subtitles.forEach { track -> DropdownMenuItem(text = { Text(track.label) }, onClick = { onSubtitle(track.path); subtitlesOpen = false }) } } }
+                    Box {
+                        Text("SUBS", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { subtitlesOpen = true }.padding(6.dp))
+                        DropdownMenu(expanded = subtitlesOpen, onDismissRequest = { subtitlesOpen = false }) {
+                            if (subtitles.isEmpty()) {
+                                DropdownMenuItem(text = { Text("No subtitle files available") }, enabled = false, onClick = {})
+                            } else {
+                                fun captionLabel(label: String, value: String) = if (subtitleSelection == value) "✓  $label" else label
+                                DropdownMenuItem(text = { Text(captionLabel("Auto", "auto")) }, onClick = { onSubtitle("auto"); subtitlesOpen = false })
+                                subtitles.forEach { track -> DropdownMenuItem(text = { Text(captionLabel(track.label, track.path)) }, onClick = { onSubtitle(track.path); subtitlesOpen = false }) }
+                            }
+                            DropdownMenuItem(text = { Text(if (subtitleSelection == "off") "✓  Off" else "Off") }, onClick = { onSubtitle("off"); subtitlesOpen = false })
+                            if (subtitleMessage.isNotBlank()) DropdownMenuItem(text = { Text(subtitleMessage) }, enabled = false, onClick = {})
+                        }
+                    }
                     Box { Text("AUDIO", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { audioOpen = true }.padding(6.dp)); DropdownMenu(expanded = audioOpen, onDismissRequest = { audioOpen = false }) { DropdownMenuItem(text = { Text("Original") }, onClick = { onAudio(null); audioOpen = false }); audioTracks.forEach { track -> DropdownMenuItem(text = { Text(track.label) }, onClick = { onAudio(track.path); audioOpen = false }) } } }
                     Box { Text("${playbackSpeed}x", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { speedOpen = true }.padding(6.dp)); DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) { listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed -> DropdownMenuItem(text = { Text("${speed}x") }, onClick = { onSpeed(speed); speedOpen = false }) } } }
                     Spacer(Modifier.weight(1f))
