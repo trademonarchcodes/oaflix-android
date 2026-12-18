@@ -23,25 +23,28 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-enum class UpdateState { IDLE, CHECKING, AVAILABLE, REQUIRED_AVAILABLE, DOWNLOADING, INSTALLING }
+enum class UpdateState { IDLE, CHECKING, AVAILABLE, REQUIRED_AVAILABLE, DOWNLOADING, READY_TO_INSTALL, INSTALLING }
 
 data class ReleaseInfo(val version: String, val apkUrl: String, val mandatory: Boolean = false)
 
 class UpdateManager(
     private val context: Context,
-    private val onStatus: (String, UpdateState) -> Unit
+    private val onStatus: (String, UpdateState, UpdateDownloadProgress?) -> Unit
 ) {
     private val http = OkHttpClient.Builder()
         .callTimeout(30, TimeUnit.SECONDS)
         .connectTimeout(15, TimeUnit.SECONDS)
         .build()
     private val downloads = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-    private var queuedId = -1L
-    private var availableRelease: ReleaseInfo? = null
+    private val updatePrefs = context.getSharedPreferences("oaflix_updater_download", Context.MODE_PRIVATE)
+    @Volatile private var queuedId = -1L
+    @Volatile private var availableRelease: ReleaseInfo? = null
     private val main = Handler(Looper.getMainLooper())
     private var receiver: BroadcastReceiver? = null
     private var progressTask: Runnable? = null
     private var pendingInstallUri: Uri? = null
+    private var lastProgress: UpdateDownloadProgress? = null
+    private var installerOpened = false
     @Suppress("DEPRECATION")
     private val playInstall: Boolean by lazy {
         runCatching {
@@ -53,10 +56,15 @@ class UpdateManager(
     private var playUpdateInfo: AppUpdateInfo? = null
     private val playUpdateRequestCode = 8406
 
-    private fun status(value: String, state: UpdateState) =
-        main.post { onStatus(value, state) }
+    private fun status(value: String, state: UpdateState, progress: UpdateDownloadProgress? = null) =
+        main.post { onStatus(value, state, progress) }
+
+    private fun checkStatus(value: String, state: UpdateState) =
+        main.post { if (queuedId < 0L) onStatus(value, state, null) }
 
     fun checkForUpdates(forceRefresh: Boolean = false) {
+        // A refresh or sign-in must not replace a running download's real progress.
+        if (queuedId >= 0L || pendingInstallUri != null) return
         if (playInstall) {
             status("Checking Google Play for OAFLIX updates…", UpdateState.CHECKING)
             playUpdates.appUpdateInfo
@@ -81,10 +89,10 @@ class UpdateManager(
             return
         }
         if (!forceRefresh && availableRelease != null) {
-            status(if (availableRelease!!.mandatory) "A required OAFLIX ${availableRelease!!.version} update must be installed." else "OAFLIX ${availableRelease!!.version} is available. Tap UPDATE to install it.", if (availableRelease!!.mandatory) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE)
+            checkStatus(if (availableRelease!!.mandatory) "A required OAFLIX ${availableRelease!!.version} update must be installed." else "OAFLIX ${availableRelease!!.version} is available. Tap UPDATE to install it.", if (availableRelease!!.mandatory) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE)
             return
         }
-        status("Checking the official OAFLIX release…", UpdateState.CHECKING)
+        checkStatus("Checking the official OAFLIX release…", UpdateState.CHECKING)
         Thread {
             try {
                 val request = Request.Builder().url(BuildConfig.UPDATE_MANIFEST_URL)
@@ -110,14 +118,14 @@ class UpdateManager(
                 }
                 if (compareVersions(tag, BuildConfig.VERSION_NAME) <= 0) {
                     availableRelease = null
-                    status("You're using the latest OAFLIX version.", UpdateState.IDLE)
+                    checkStatus("You're using the latest OAFLIX version.", UpdateState.IDLE)
                 } else {
                     availableRelease = ReleaseInfo(tag, url, mandatory)
-                    status(if (mandatory) "A required OAFLIX $tag update must be installed." else "OAFLIX $tag is available. Tap UPDATE to download it.",
+                    checkStatus(if (mandatory) "A required OAFLIX $tag update must be installed." else "OAFLIX $tag is available. Tap UPDATE to download it.",
                         if (mandatory) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE)
                 }
             } catch (e: Exception) {
-                status(e.message ?: "Update check failed. Please try again.", UpdateState.IDLE)
+                checkStatus(e.message ?: "Update check failed. Please try again.", UpdateState.IDLE)
             }
         }.start()
     }
@@ -152,6 +160,10 @@ class UpdateManager(
             return
         }
         if (pendingInstallUri != null) { installPendingUpdate(); return }
+        if (queuedId >= 0L) {
+            if (refreshDownload(autoOpen = true)) startProgressUpdates()
+            return
+        }
         val release = availableRelease ?: run {
             checkForUpdates()
             return
@@ -164,60 +176,109 @@ class UpdateManager(
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(false)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "OAFLIX-update.apk")
+                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "OAFLIX-${release.version}-update.apk")
             queuedId = downloads.enqueue(request)
-            status("Downloading OAFLIX ${release.version}… 0%", UpdateState.DOWNLOADING)
+            updatePrefs.edit().putLong("download_id", queuedId).putString("version", release.version)
+                .putString("apk_url", release.apkUrl).putBoolean("mandatory", release.mandatory).apply()
+            lastProgress = null
+            status("Waiting for the download size…", UpdateState.DOWNLOADING)
             startProgressUpdates()
         } catch (e: Exception) {
             status(e.message ?: "Could not start the update download. Please try again.", UpdateState.AVAILABLE)
         }
     }
 
+    private data class DownloadSnapshot(val state: Int, val progress: UpdateDownloadProgress)
+
+    private fun readDownloadSnapshot(): DownloadSnapshot? =
+        downloads.query(DownloadManager.Query().setFilterById(queuedId))?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            val state = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            val bytes = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+            val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+            DownloadSnapshot(state, UpdateDownloadProgress(bytes, total, state == DownloadManager.STATUS_SUCCESSFUL))
+        }
+
+    private fun clearTrackedDownload(removeFile: Boolean) {
+        val id = queuedId
+        queuedId = -1L
+        if (removeFile && id >= 0L) runCatching { downloads.remove(id) }
+        updatePrefs.edit().clear().apply()
+        pendingInstallUri = null
+        lastProgress = null
+        installerOpened = false
+        progressTask?.let(main::removeCallbacks)
+        progressTask = null
+    }
+
+    // Both the receiver and poller use the actual DownloadManager status and byte counts.
+    private fun refreshDownload(autoOpen: Boolean): Boolean {
+        if (queuedId < 0L) return false
+        val snapshot = try { readDownloadSnapshot() } catch (_: Exception) {
+            status("Waiting for Android download status…", UpdateState.DOWNLOADING, lastProgress)
+            return true
+        }
+        if (snapshot == null || snapshot.state == DownloadManager.STATUS_FAILED) {
+            clearTrackedDownload(removeFile = true)
+            status("The update download did not complete. Tap UPDATE to retry.", UpdateState.AVAILABLE)
+            return false
+        }
+        lastProgress = snapshot.progress
+        if (snapshot.state == DownloadManager.STATUS_SUCCESSFUL) {
+            val uri = runCatching { downloads.getUriForDownloadedFile(queuedId) }.getOrNull()
+            if (uri == null) {
+                clearTrackedDownload(removeFile = true)
+                status("The downloaded APK could not be opened. Tap UPDATE to retry.", UpdateState.AVAILABLE)
+            } else {
+                pendingInstallUri = uri
+                if (autoOpen && !installerOpened && context is androidx.lifecycle.LifecycleOwner &&
+                    context.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) openInstaller(uri)
+                else if (!installerOpened) status("Download complete. Tap INSTALL UPDATE to continue.", UpdateState.READY_TO_INSTALL, lastProgress)
+            }
+            return false
+        }
+        val label = when (snapshot.state) {
+            DownloadManager.STATUS_PAUSED -> "Download paused — waiting to resume"
+            DownloadManager.STATUS_PENDING -> "Waiting to download OAFLIX"
+            else -> "Downloading OAFLIX"
+        }
+        status("$label…", UpdateState.DOWNLOADING, snapshot.progress)
+        return true
+    }
+
     private fun startProgressUpdates() {
         progressTask?.let(main::removeCallbacks)
         val task = object : Runnable {
             override fun run() {
-                if (queuedId < 0) return
-                val query = DownloadManager.Query().setFilterById(queuedId)
-                downloads.query(query)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
-                        val downloadedIndex = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-                        val totalIndex = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-                        val state = if (statusIndex >= 0) cursor.getInt(statusIndex) else -1
-                        val done = if (downloadedIndex >= 0) cursor.getLong(downloadedIndex) else 0L
-                        val total = if (totalIndex >= 0) cursor.getLong(totalIndex) else -1L
-                        if (state == DownloadManager.STATUS_FAILED) {
-                            queuedId = -1L
-                            status("The update download failed. Check your connection and try again.", UpdateState.AVAILABLE)
-                            return
-                        }
-                        if (state == DownloadManager.STATUS_SUCCESSFUL) return
-                        val percent = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 99) else -1
-                        status(if (percent >= 0) "Downloading OAFLIX… $percent%" else "Downloading OAFLIX…", UpdateState.DOWNLOADING)
-                    }
-                }
-                main.postDelayed(this, 600)
+                if (refreshDownload(autoOpen = true)) main.postDelayed(this, 500)
+                else if (progressTask === this) progressTask = null
             }
         }
         progressTask = task
         main.post(task)
     }
 
+    fun onForeground() {
+        if (playInstall || queuedId < 0L) return
+        installerOpened = false
+        if (refreshDownload(autoOpen = false) && progressTask == null) startProgressUpdates()
+    }
+
     private fun openInstaller(uri: Uri) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
             pendingInstallUri = uri
-            status("Allow OAFLIX to install updates in Android settings, then return to App Updates and tap INSTALL.", UpdateState.AVAILABLE)
-            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            status("Allow OAFLIX to install updates in Android settings, then return to App Updates and tap INSTALL UPDATE.", UpdateState.READY_TO_INSTALL, lastProgress)
+            runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             return
         }
-        status("Update downloaded. Opening Android's secure installer…", UpdateState.INSTALLING)
+        status("Update downloaded. Opening Android's secure installer…", UpdateState.INSTALLING, lastProgress)
         val install = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(install)
-        pendingInstallUri = null
+        runCatching { context.startActivity(install) }.onSuccess { installerOpened = true }.onFailure {
+            status("Download complete. Tap INSTALL UPDATE to try opening the installer again.", UpdateState.READY_TO_INSTALL, lastProgress)
+        }
     }
 
     fun installPendingUpdate() {
@@ -239,24 +300,27 @@ class UpdateManager(
             return
         }
         if (receiver != null) return
+        val savedId = updatePrefs.getLong("download_id", -1L)
+        val savedVersion = updatePrefs.getString("version", "").orEmpty()
+        val savedUrl = updatePrefs.getString("apk_url", "").orEmpty()
+        if (savedId >= 0L && compareVersions(savedVersion, BuildConfig.VERSION_NAME) > 0) {
+            queuedId = savedId
+            availableRelease = ReleaseInfo(savedVersion, savedUrl, updatePrefs.getBoolean("mandatory", false))
+        } else if (savedId >= 0L) {
+            queuedId = savedId
+            clearTrackedDownload(removeFile = true)
+        }
         receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 if (intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != queuedId) return
                 progressTask?.let(main::removeCallbacks)
-                val query = DownloadManager.Query().setFilterById(queuedId)
-                val uri = downloads.getUriForDownloadedFile(queuedId)
-                val successful = downloads.query(query)?.use { cursor ->
-                    cursor.moveToFirst() && cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
-                } ?: false
-                if (!successful || uri == null) {
-                    status("The update download failed. Tap UPDATE to retry.", UpdateState.AVAILABLE)
-                    return
-                }
-                openInstaller(uri)
+                progressTask = null
+                if (refreshDownload(autoOpen = true)) startProgressUpdates()
             }
         }
         ContextCompat.registerReceiver(context, receiver!!,
             IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (queuedId >= 0L && refreshDownload(autoOpen = false)) startProgressUpdates()
     }
 
     fun unregister() {

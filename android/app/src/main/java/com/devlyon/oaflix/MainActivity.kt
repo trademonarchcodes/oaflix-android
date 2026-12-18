@@ -394,6 +394,7 @@ class MainActivity : ComponentActivity() {
             }
             var updateMessage by remember { mutableStateOf("Check for the latest official OAFLIX release.") }
             var updateState by remember { mutableStateOf(UpdateState.IDLE) }
+            var updateDownloadProgress by remember { mutableStateOf<UpdateDownloadProgress?>(null) }
             var showOptionalUpdatePrompt by remember { mutableStateOf(false) }
             var optionalUpdatePromptVersion by remember { mutableStateOf("") }
             var forceUpdatePrompt by remember { mutableStateOf(false) }
@@ -493,8 +494,9 @@ class MainActivity : ComponentActivity() {
                     delay(60_000L)
                 }
             }
-            val updater = remember { UpdateManager(this@MainActivity) { message, state ->
+            val updater = remember { UpdateManager(this@MainActivity) { message, state, progress ->
                 updateMessage = message
+                updateDownloadProgress = progress
                 if (state == UpdateState.IDLE) {
                     getSharedPreferences("oaflix_app_update_alerts", MODE_PRIVATE).edit()
                         .putInt("defer_count", 0).putString("last_deferred_version", "").apply()
@@ -526,7 +528,14 @@ class MainActivity : ComponentActivity() {
                     } else updateState = state
                 } else updateState = state
             } }
-            DisposableEffect(Unit) { updater.register(); onDispose { updater.unregister() } }
+            DisposableEffect(updater) {
+                updater.register()
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) updater.onForeground()
+                }
+                lifecycle.addObserver(observer)
+                onDispose { lifecycle.removeObserver(observer); updater.unregister() }
+            }
             LaunchedEffect(Unit) {
                 // Check immediately on launch, even before sign-in, then refresh periodically while the app is open.
                 updater.checkForUpdates()
@@ -1454,9 +1463,10 @@ class MainActivity : ComponentActivity() {
                                         )
                                         "Help" -> HelpSupportScreen(onOpenGuide = { tourStep = 0; tourNotificationDenied = false; showFirstRunTour = true })
                                         "App Settings" -> AppSettingsScreen { navigateTo("Notification Preferences") }
-                                        "App Updates" -> UpdatesScreen(updateMessage, updateState, {
+                                        "App Updates" -> UpdatesScreen(updateMessage, updateState, updateDownloadProgress, {
                                             when (updateState) {
                                                 UpdateState.AVAILABLE, UpdateState.REQUIRED_AVAILABLE -> updater.downloadUpdate()
+                                                UpdateState.READY_TO_INSTALL -> updater.installPendingUpdate()
                                                 UpdateState.IDLE -> updater.checkForUpdates()
                                                 else -> Unit
                                             }
@@ -1576,7 +1586,7 @@ class MainActivity : ComponentActivity() {
                     title = { Text("OAFLIX update available", fontWeight = FontWeight.ExtraBold) },
                     text = { Text("OAFLIX $optionalUpdatePromptVersion is ready. Update now or choose NOT NOW. After three postponements, the next new release will be required.", color = Muted) },
                     confirmButton = {
-                        TextButton(onClick = { showOptionalUpdatePrompt = false; updater.downloadUpdate() }) {
+                        TextButton(onClick = { showOptionalUpdatePrompt = false; if (signedIn) navigateTo("App Updates"); updater.downloadUpdate() }) {
                             Text("UPDATE NOW", color = Accent, fontWeight = FontWeight.Bold)
                         }
                     },
@@ -1591,7 +1601,7 @@ class MainActivity : ComponentActivity() {
                     title = { Text("OAFLIX update required", fontWeight = FontWeight.ExtraBold) },
                     text = { Text(updateMessage + "\n\nThis release is required after repeated postponements or because it was marked mandatory. OAFLIX remains locked until the update is installed.", color = Muted) },
                     confirmButton = {
-                        TextButton(onClick = { updater.downloadUpdate() }) {
+                        TextButton(onClick = { if (signedIn) navigateTo("App Updates"); updater.downloadUpdate() }) {
                             Text("DOWNLOAD REQUIRED UPDATE", color = Accent, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -3636,13 +3646,14 @@ private fun AccountScreen(
 }
 
 @Composable
-private fun UpdatesScreen(message: String, state: UpdateState, onCheck: () -> Unit) {
+private fun UpdatesScreen(message: String, state: UpdateState, progress: UpdateDownloadProgress?, onCheck: () -> Unit) {
     val busy = state == UpdateState.CHECKING || state == UpdateState.DOWNLOADING || state == UpdateState.INSTALLING
     val buttonLabel = when (state) {
         UpdateState.CHECKING -> "CHECKING OAFLIX…"
         UpdateState.AVAILABLE -> "UPDATE"
         UpdateState.REQUIRED_AVAILABLE -> "DOWNLOAD REQUIRED UPDATE"
-        UpdateState.DOWNLOADING -> "DOWNLOADING…"
+        UpdateState.DOWNLOADING -> progress?.percent?.let { "DOWNLOADING $it%" } ?: "DOWNLOADING…"
+        UpdateState.READY_TO_INSTALL -> "INSTALL UPDATE"
         UpdateState.INSTALLING -> "INSTALLING…"
         UpdateState.IDLE -> "CHECK FOR UPDATES"
     }
@@ -3657,7 +3668,19 @@ private fun UpdatesScreen(message: String, state: UpdateState, onCheck: () -> Un
             Text("We'll check the official release, download an available update and open Android's secure installer.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(20.dp))
             Button(onClick = onCheck, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text(buttonLabel, fontWeight = FontWeight.Bold) }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp), color = Accent)
+            val fraction = progress?.fraction
+            if (fraction != null) {
+                LinearProgressIndicator(progress = { fraction.toFloat() }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), color = Accent)
+            } else if (busy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp), color = Accent)
+            }
+            if (progress != null && progress.downloadedBytes >= 0L) {
+                fun mb(bytes: Long) = String.format(java.util.Locale.ROOT, "%.2f MB", bytes / 1_000_000.0)
+                val byteText = if (progress.totalBytes > 0L) "${mb(progress.downloadedBytes)} / ${mb(progress.totalBytes)}"
+                    else if (progress.completed) "${mb(progress.downloadedBytes)} downloaded"
+                    else "${mb(progress.downloadedBytes)} downloaded • total size unavailable"
+                Text(byteText, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+            }
             Text(message, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 14.dp))
         }
         Text("Updates are downloaded from the official OAFLIX Android release channel and must pass Android signature verification before installation.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 18.dp))
