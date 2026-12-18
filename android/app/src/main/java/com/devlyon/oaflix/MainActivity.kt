@@ -84,6 +84,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private val Ink = Color(0xFF080808)
 private val Panel = Color(0xFF181818)
@@ -303,7 +305,13 @@ class MainActivity : ComponentActivity() {
             val offlineManager = remember { OfflineDownloadManager(this@MainActivity) }
             var selected by remember { mutableStateOf<Movie?>(null) }
             var playingTrailer by remember { mutableStateOf(false) }
-            var playbackPreparationMessage by remember(selected?.id) { mutableStateOf("") }
+            var playbackPreparationMessage by remember(selected?.id, playingTrailer) { mutableStateOf("") }
+            var playbackPreparing by remember(selected?.id, playingTrailer) { mutableStateOf(false) }
+            var playbackFailureRetryable by remember(selected?.id, playingTrailer) { mutableStateOf(false) }
+            var recoveryAttempts by remember(selected?.id, playingTrailer) { mutableIntStateOf(0) }
+            var recoveryCursor by remember(selected?.id, playingTrailer) { mutableStateOf<ViewerPlaybackPolicy.Cursor?>(null) }
+            var resolvedPlaybackRevision by remember { mutableIntStateOf(0) }
+            val watchProgressWrites = remember { Mutex() }
             var refreshingEpisodes by remember(selected?.id) { mutableStateOf(selected?.contentType == "series") }
             var episodeRefreshError by remember(selected?.id) { mutableStateOf(false) }
             var episodeRefreshAttempt by remember { mutableIntStateOf(0) }
@@ -323,7 +331,7 @@ class MainActivity : ComponentActivity() {
             var subtitleSelection by remember { mutableStateOf("auto") }
             var audioSelection by remember { mutableStateOf<String?>(null) }
             var playbackSpeed by remember { mutableFloatStateOf(1f) }
-            var autoPlayNext by remember { mutableStateOf(true) }
+            var autoPlayNext by remember { mutableStateOf(getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).getBoolean("auto_next", true)) }
             var isPlayerOpen by remember { mutableStateOf(false) }
             var isPlayerLocked by remember { mutableStateOf(false) }
             val audioManager = remember { getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager }
@@ -567,89 +575,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(selected?.id, playingTrailer, playerQuality, subtitleSelection, audioSelection, offlineUris[selected?.id], playbackRetry) {
-                resolvedPlaybackKey = null
-                resolvedPlaybackUrl = null
-                resolvedBrandIntroUrl = null
-                resolvedCreatorIntroUrl = null
-                resolvedSubtitleUrl = null
-                subtitlePlaybackMessage = ""
-                playbackPreparationMessage = ""
-                val movie = selected ?: return@LaunchedEffect
-                val trailerMode = playingTrailer
-                // A series parent is artwork and metadata, not a playable main video.
-                // Upcoming/unavailable titles and missing sources are not network errors.
-                if (!MovieDetailPolicy.canPrepare(movie, trailerMode, offlineUris[movie.id] != null)) {
-                    isPlayerOpen = false
-                    return@LaunchedEffect
-                }
-                val qualityPreference = playerQuality
-                val maxHeight = when (qualityPreference) {
-                    "Data Saver" -> 360
-                    "Standard" -> 480
-                    "High" -> 1080
-                    else -> {
-                        val connectivity = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-                        val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
-                        if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true) 1080 else 720
-                    }
-                }
-                val rendition = movie.playbackSources
-                    .filter { it.path.isNotBlank() && it.height > 0 && it.height <= maxHeight }
-                    .maxByOrNull { it.height }
-                    ?: movie.playbackSources.filter { it.path.isNotBlank() }.minByOrNull { it.height }
-                val selectedAudioTrack = movie.audioTracks.firstOrNull { it.path == audioSelection }
-                val featurePath = if (playingTrailer) movie.trailerPath else selectedAudioTrack?.path ?: rendition?.path ?: movie.videoPath
-                val subtitleTrack = ViewerSubtitlePolicy.choose(movie.subtitles, subtitleSelection, java.util.Locale.getDefault().language, trailerMode)
-                try {
-                    val urls = withContext(Dispatchers.IO) {
-                        val feature = if (playingTrailer) {
-                            featurePath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } ?: movie.trailer
-                        } else {
-                            offlineUris[movie.id]?.toString()
-                                ?: featurePath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) }
-                                ?: movie.video
-                        }
-                        val brand = if (!playingTrailer) movie.brandIntroVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
-                        val creator = if (!playingTrailer) movie.introVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
-                        // An unavailable caption must not prevent the main video from playing.
-                        val subtitle = subtitleTrack?.path?.takeIf { it.isNotBlank() }?.let { path ->
-                            runCatching { api.signedMediaUrl(path) }.getOrNull()
-                        }
-                        listOf(feature, brand, creator, subtitle)
-                    }
-                    if (selected?.id == movie.id && playingTrailer == trailerMode) {
-                        resolvedPlaybackUrl = urls[0]
-                        resolvedBrandIntroUrl = urls[1]
-                        resolvedCreatorIntroUrl = urls[2]
-                        resolvedSubtitleUrl = urls[3]
-                        if (subtitleTrack != null) {
-                            resolvedSubtitleLabel = subtitleTrack.label
-                            resolvedSubtitleLanguage = ViewerSubtitlePolicy.languageCode(subtitleTrack.language)
-                            resolvedSubtitleMime = ViewerSubtitlePolicy.mimeType(subtitleTrack.path)
-                            if (urls[3].isNullOrBlank()) subtitlePlaybackMessage = "Could not load subtitles. Select the language again to retry."
-                        }
-                        if (urls[0].isNullOrBlank()) {
-                            playbackPreparationMessage = if (trailerMode) "Could not prepare the trailer. Tap Watch Trailer to retry." else "Could not prepare this video. Tap Play to retry."
-                            isPlayerOpen = false
-                        } else {
-                            resolvedPlaybackKey = movie.id to trailerMode
-                        }
-                    }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    if (selected?.id == movie.id && playingTrailer == trailerMode) {
-                        playbackPreparationMessage = if (trailerMode) {
-                            "Could not load the trailer. Check your connection and tap Watch Trailer to retry."
-                        } else {
-                            "Could not load the video. Check your connection and tap Play to retry."
-                        }
-                        isPlayerOpen = false
-                    }
-                }
-            }
-
             LaunchedEffect(signedIn) {
                 if (!signedIn) return@LaunchedEffect
                 while (true) {
@@ -763,7 +688,7 @@ class MainActivity : ComponentActivity() {
                 else -> null
             } }
             val canPrepareSelected = selected?.let { MovieDetailPolicy.canPrepare(it, playingTrailer, offlineUris[it.id] != null) } == true
-            val player = remember(selected?.id, playbackQuality, playingTrailer, canPrepareSelected) {
+            val player = remember(selected?.id, playingTrailer, canPrepareSelected) {
                 if (!canPrepareSelected) null else {
                     val selector = DefaultTrackSelector(this@MainActivity)
                     val maxBitrate = when (playbackQuality) {
@@ -782,9 +707,109 @@ class MainActivity : ComponentActivity() {
                         .build()
                 }
             }
-            LaunchedEffect(player, selected?.id, playingTrailer, resolvedPlaybackKey, resolvedPlaybackUrl, resolvedBrandIntroUrl, resolvedCreatorIntroUrl, resolvedSubtitleUrl) {
+            LaunchedEffect(selected?.id, playingTrailer, playerQuality, subtitleSelection, audioSelection, offlineUris[selected?.id], playbackRetry) {
+                val movie = selected ?: return@LaunchedEffect
+                val trailerMode = playingTrailer
+                playbackPreparing = true
+                playbackFailureRetryable = false
+                resolvedPlaybackKey = null
+                resolvedPlaybackUrl = null
+                resolvedBrandIntroUrl = null
+                resolvedCreatorIntroUrl = null
+                resolvedSubtitleUrl = null
+                subtitlePlaybackMessage = ""
+                playbackPreparationMessage = ""
+                // A series parent is artwork and metadata, not a playable main video.
+                // Upcoming/unavailable titles and missing sources are not network errors.
+                if (!MovieDetailPolicy.canPrepare(movie, trailerMode, offlineUris[movie.id] != null)) {
+                    playbackPreparing = false
+                    isPlayerOpen = false
+                    return@LaunchedEffect
+                }
+                val qualityPreference = playerQuality
+                val maxHeight = when (qualityPreference) {
+                    "Data Saver" -> 360
+                    "Standard" -> 480
+                    "High" -> 1080
+                    else -> {
+                        val connectivity = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                        val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+                        if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true) 1080 else 720
+                    }
+                }
+                val rendition = movie.playbackSources
+                    .filter { it.path.isNotBlank() && it.height > 0 && it.height <= maxHeight }
+                    .maxByOrNull { it.height }
+                    ?: movie.playbackSources.filter { it.path.isNotBlank() }.minByOrNull { it.height }
+                val selectedAudioTrack = movie.audioTracks.firstOrNull { it.path == audioSelection }
+                val featurePath = if (playingTrailer) movie.trailerPath else selectedAudioTrack?.path ?: rendition?.path ?: movie.videoPath
+                val subtitleTrack = ViewerSubtitlePolicy.choose(movie.subtitles, subtitleSelection, java.util.Locale.getDefault().language, trailerMode)
+                try {
+                    val urls = withContext(Dispatchers.IO) {
+                        val feature = if (playingTrailer) {
+                            featurePath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } ?: movie.trailer
+                        } else {
+                            offlineUris[movie.id]?.toString()
+                                ?: featurePath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) }
+                                ?: movie.video
+                        }
+                        val brand = if (!playingTrailer) movie.brandIntroVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
+                        val creator = if (!playingTrailer) movie.introVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
+                        // An unavailable caption must not prevent the main video from playing.
+                        val subtitle = subtitleTrack?.path?.takeIf { it.isNotBlank() }?.let { path ->
+                            runCatching { api.signedMediaUrl(path) }.getOrNull()
+                        }
+                        listOf(feature, brand, creator, subtitle)
+                    }
+                    if (selected?.id == movie.id && playingTrailer == trailerMode) {
+                        resolvedPlaybackUrl = urls[0]
+                        resolvedBrandIntroUrl = urls[1]
+                        resolvedCreatorIntroUrl = urls[2]
+                        resolvedSubtitleUrl = urls[3]
+                        if (subtitleTrack != null) {
+                            resolvedSubtitleLabel = subtitleTrack.label
+                            resolvedSubtitleLanguage = ViewerSubtitlePolicy.languageCode(subtitleTrack.language)
+                            resolvedSubtitleMime = ViewerSubtitlePolicy.mimeType(subtitleTrack.path)
+                            if (urls[3].isNullOrBlank()) subtitlePlaybackMessage = "Could not load subtitles. Select the language again to retry."
+                        }
+                        if (urls[0].isNullOrBlank()) {
+                            playbackPreparationMessage = "Could not prepare this video. Retry to continue."
+                            playbackFailureRetryable = true
+                        } else {
+                            resolvedPlaybackKey = movie.id to trailerMode
+                            resolvedPlaybackRevision += 1
+                            playbackPreparationMessage = ""
+                            playbackFailureRetryable = false
+                        }
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    if (selected?.id == movie.id && playingTrailer == trailerMode) {
+                        playbackPreparationMessage = "Could not load this video. Check your connection and retry to continue."
+                        playbackFailureRetryable = e is java.io.IOException
+                    }
+                } finally {
+                    if (selected?.id == movie.id && playingTrailer == trailerMode) playbackPreparing = false
+                }
+            }
+
+            LaunchedEffect(player, playbackQuality) {
+                val maxBitrate = when (playbackQuality) {
+                    "Data Saver" -> 1_000_000
+                    "Standard" -> 2_500_000
+                    "High" -> 8_000_000
+                    else -> Int.MAX_VALUE
+                }
+                player?.let { active ->
+                    active.trackSelectionParameters = active.trackSelectionParameters.buildUpon()
+                        .setMaxVideoBitrate(maxBitrate).build()
+                }
+            }
+            LaunchedEffect(player, selected?.id, playingTrailer, resolvedPlaybackRevision, watchProgressLoaded) {
                 val activePlayer = player ?: return@LaunchedEffect
                 if (resolvedPlaybackKey != (selected?.id to playingTrailer)) return@LaunchedEffect
+                if (!playingTrailer && !watchProgressLoaded) return@LaunchedEffect
                 val featureUrl = resolvedPlaybackUrl
                 if (featureUrl.isNullOrBlank()) return@LaunchedEffect
                 val items = mutableListOf<MediaItem>()
@@ -807,44 +832,49 @@ class MainActivity : ComponentActivity() {
                     }
                 }.build()
                 items += featureItem
-                // Keep the current playlist item and position when changing captions/audio.
-                val previousId = activePlayer.currentMediaItem?.mediaId
-                val previousIndex = items.indexOfFirst { it.mediaId == previousId }
-                val previousPosition = activePlayer.currentPosition.coerceAtLeast(0L)
-                val shouldPlay = isPlayerOpen && (previousId == null || activePlayer.playWhenReady)
+                // Resume by media item, not by the intro's timeline. Retain the exact cursor
+                // and play/pause intent on a retry or rendition/caption/audio change.
+                val currentCursor = recoveryCursor ?: activePlayer.currentMediaItem?.let {
+                    ViewerPlaybackPolicy.Cursor(it.mediaId, activePlayer.currentPosition.coerceAtLeast(0L))
+                }
+                val savedFeaturePosition = if (playingTrailer) 0L else (selected?.id?.let { watchPositions[it] } ?: 0L)
+                val start = ViewerPlaybackPolicy.start(items.map { it.mediaId }, currentCursor, savedFeaturePosition)
+                val shouldPlay = isPlayerOpen && activePlayer.playWhenReady
                 activePlayer.trackSelectionParameters = activePlayer.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, playingTrailer || subtitleSelection == "off")
                     .setPreferredTextLanguage(if (resolvedSubtitleUrl.isNullOrBlank()) null else resolvedSubtitleLanguage)
                     .build()
-                if (previousIndex >= 0) activePlayer.setMediaItems(items, previousIndex, previousPosition)
-                else activePlayer.setMediaItems(items, true)
-                activePlayer.prepare()
+                recoveryCursor = null
+                activePlayer.setMediaItems(items, start.index, start.positionMs)
                 activePlayer.playWhenReady = shouldPlay
+                activePlayer.prepare()
             }
-            fun closePlayerAndSave() {
-                val active = player
-                val movieId = selected?.id
-                if (active != null && movieId != null && !playingTrailer && !playingBrandIntro && !playingIntro) {
-                    val position = active.currentPosition.coerceAtLeast(0L)
-                    val duration = active.duration.coerceAtLeast(0L)
-                    watchPositions = if (duration > 0L && position >= duration - 30_000L) watchPositions - movieId
-                        else if (position > 0L) watchPositions + (movieId to position) else watchPositions
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        runCatching { api.saveWatchProgress(movieId, position, duration) }
-                            .onSuccess {
-                                withContext(Dispatchers.Main) {
-                                    watchPositions = if (duration > 0L && position >= duration - 30_000L)
-                                        watchPositions - movieId else watchPositions + (movieId to position)
-                                }
-                            }
-                            .onFailure { failure ->
-                                withContext(Dispatchers.Main) {
-                                    featureMessage = "Couldn't save your viewing progress. It will retry while you watch. ${failure.message.orEmpty()}"
-                                }
-                            }
+            // Keep local history immediately; serialize writes so a late network response
+            // cannot overwrite a newer resume point from this player.
+            fun saveFeatureSnapshot(movieId: String?, active: ExoPlayer?) {
+                if (movieId == null || active == null || active.currentMediaItem?.mediaId != ViewerPlaybackPolicy.FEATURE) return
+                val duration = active.duration.coerceAtLeast(0L)
+                val position = if (active.playbackState == androidx.media3.common.Player.STATE_ENDED && duration > 0L)
+                    duration else active.currentPosition.coerceAtLeast(0L)
+                if (position <= 0L) return
+                watchPositions = if (ViewerPlaybackPolicy.isFinished(position, duration)) watchPositions - movieId
+                    else watchPositions + (movieId to position)
+                lifecycleScope.launch {
+                    watchProgressWrites.withLock {
+                        val saved = withContext(Dispatchers.IO) {
+                            runCatching { api.saveWatchProgress(movieId, position, duration) }
+                        }
+                        saved.onSuccess {
+                            if (featureMessage.startsWith("Couldn't save your viewing progress")) featureMessage = ""
+                        }.onFailure {
+                            featureMessage = "Couldn't save your viewing progress. OAFLIX will retry while you watch."
+                        }
                     }
                 }
-                active?.pause()
+            }
+            fun closePlayerAndSave() {
+                if (!playingTrailer) saveFeatureSnapshot(selected?.id, player)
+                player?.pause()
                 isPlayerOpen = false
                 isPlayerLocked = false
             }
@@ -852,55 +882,27 @@ class MainActivity : ComponentActivity() {
                 if (isPlayerOpen) { if (!isPlayerLocked) closePlayerAndSave() } else goBack()
             }
 
-            LaunchedEffect(player, isPlayerOpen, selected?.id, playingTrailer, playingBrandIntro, playingIntro, watchProgressLoaded) {
+            LaunchedEffect(player, isPlayerOpen, selected?.id, playingTrailer) {
+                val active = player ?: return@LaunchedEffect
                 val id = selected?.id
-                // Resume from the saved position before playback begins.
-                if (!playingTrailer && !playingBrandIntro && !playingIntro && player != null && id != null && watchProgressLoaded) {
-                    val resumeAt = watchPositions[id] ?: 0L
-                    if (resumeAt > 0L && player.currentPosition < 1_000L) player.seekTo(resumeAt)
-                    if (isPlayerOpen) player.play() else player.pause()
-                    while (player != null && id == selected?.id && !playingTrailer && !playingBrandIntro && !playingIntro) {
-                        delay(15_000)
-                        if (player.isPlaying && player.currentMediaItem?.mediaId == "oaflix-feature") {
-                            val position = player.currentPosition.coerceAtLeast(0L)
-                            val duration = player.duration.coerceAtLeast(0L)
-                            val saved = withContext(Dispatchers.IO) {
-                                runCatching { api.saveWatchProgress(id, position, duration) }
-                            }
-                            saved.onSuccess {
-                                watchPositions = if (duration > 0 && position >= duration - 30_000L)
-                                    watchPositions - id else watchPositions + (id to position)
-                                if (featureMessage.startsWith("Couldn't save your viewing progress")) featureMessage = ""
-                            }.onFailure { failure ->
-                                featureMessage = "Couldn't save your viewing progress. OAFLIX will retry. ${failure.message.orEmpty()}"
-                            }
-                        }
+                // Only an explicit open/close changes playback intent, never an intro transition,
+                // a progress update, or a network buffer.
+                active.playWhenReady = isPlayerOpen
+                if (!isPlayerOpen || playingTrailer || id == null) return@LaunchedEffect
+                while (selected?.id == id && isPlayerOpen && !playingTrailer) {
+                    val attemptsAtStart = recoveryAttempts
+                    delay(15_000L)
+                    if (active.isPlaying && active.currentMediaItem?.mediaId == ViewerPlaybackPolicy.FEATURE) {
+                        saveFeatureSnapshot(id, active)
+                        if (recoveryAttempts == attemptsAtStart && !playbackPreparing && playbackPreparationMessage.isBlank()) recoveryAttempts = 0
                     }
                 }
             }
             LaunchedEffect(player, playbackSpeed) { player?.setPlaybackSpeed(playbackSpeed) }
-            LaunchedEffect(player, isPlayerOpen, watchProgressLoaded, selected?.id) {
-                if (!isPlayerOpen) player?.pause()
-                else if (watchProgressLoaded && (playingTrailer || playingBrandIntro || playingIntro)) player?.play()
-            }
             DisposableEffect(player, selected?.id) {
                 val activeId = selected?.id
                 val activePlayer = player
-                val saveSnapshot = {
-                    val isFeaturePlayback = activePlayer?.currentMediaItem?.mediaId == "oaflix-feature"
-                    val position = if (isFeaturePlayback) activePlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L else 0L
-                    val duration = if (isFeaturePlayback) activePlayer?.duration?.coerceAtLeast(0L) ?: 0L else 0L
-                    if (activeId != null && position > 0L) {
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            runCatching { api.saveWatchProgress(activeId, position, duration) }
-                                .onFailure { failure ->
-                                    withContext(Dispatchers.Main) {
-                                        featureMessage = "Couldn't save your viewing progress. Please keep OAFLIX open briefly and try again. ${failure.message.orEmpty()}"
-                                    }
-                                }
-                        }
-                    }
-                }
+                val saveSnapshot: () -> Unit = { saveFeatureSnapshot(activeId, activePlayer) }
                 persistActivePlaybackProgress = saveSnapshot
                 onDispose {
                     if (persistActivePlaybackProgress === saveSnapshot) persistActivePlaybackProgress = null
@@ -909,10 +911,32 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            fun retryCurrentPlayback() {
+                if (selected == null || !isPlayerOpen) return
+                recoveryAttempts = 0
+                playbackFailureRetryable = false
+                player?.takeUnless { !playingTrailer && it.currentMediaItem?.mediaId == ViewerPlaybackPolicy.TRAILER }?.playWhenReady = true
+                playbackRetry++
+            }
+            LaunchedEffect(player, selected?.id, playingTrailer, isPlayerOpen, playbackPreparationMessage, playbackPreparing, playbackFailureRetryable, recoveryAttempts) {
+                if (!isPlayerOpen || playbackPreparing || !playbackFailureRetryable || playbackPreparationMessage.isBlank()) return@LaunchedEffect
+                val id = selected?.id
+                val trailerMode = playingTrailer
+                val wait = ViewerPlaybackPolicy.retryDelayMs(recoveryAttempts) ?: return@LaunchedEffect
+                delay(wait)
+                if (selected?.id == id && playingTrailer == trailerMode && isPlayerOpen && !playbackPreparing && playbackFailureRetryable) {
+                    recoveryAttempts++
+                    playbackRetry++
+                }
+            }
             DisposableEffect(player, selected?.id, isPlayerOpen, autoPlayNext, nextPlayableContent, playingTrailer) {
                 val activePlayer = player
+                val ownerId = selected?.id
+                val trailerMode = playingTrailer
+                fun isCurrentSession() = ownerId != null && selected?.id == ownerId && playingTrailer == trailerMode
                 val listener = object : androidx.media3.common.Player.Listener {
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        if (!isCurrentSession()) return
                         when (mediaItem?.mediaId) {
                             "oaflix-brand-intro" -> { playingBrandIntro = true; playingIntro = false }
                             "oaflix-creator-intro" -> { playingBrandIntro = false; playingIntro = true }
@@ -920,19 +944,33 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == androidx.media3.common.Player.STATE_ENDED && isPlayerOpen && !playingTrailer && autoPlayNext && nextPlayableContent != null) {
+                        if (!isCurrentSession() || trailerMode || activePlayer == null) return
+                        val ended = playbackState == androidx.media3.common.Player.STATE_ENDED
+                        if (ended && activePlayer.currentMediaItem?.mediaId == ViewerPlaybackPolicy.FEATURE)
+                            saveFeatureSnapshot(ownerId, activePlayer)
+                        if (ViewerPlaybackPolicy.canAutoAdvance(
+                                isCurrentSession(), isPlayerOpen, autoPlayNext, nextPlayableContent != null,
+                                activePlayer.currentMediaItem?.mediaId, ended, activePlayer.playerError != null
+                            )) {
                             selected = nextPlayableContent
                             playingTrailer = false
                         }
                     }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        val failedIntro = activePlayer?.currentMediaItem?.mediaId?.let { it == "oaflix-brand-intro" || it == "oaflix-creator-intro" } == true
-                        if (failedIntro) {
-                            playbackPreparationMessage = "The OAFLIX opening could not be played. Check your connection and tap Play to retry."
-                        } else {
-                            playbackPreparationMessage = if (playingTrailer) "Trailer playback could not continue. Tap Watch Trailer to retry." else "Playback could not continue. Check your connection and tap Play to retry."
-                        }
-                        isPlayerOpen = false
+                        if (!isCurrentSession()) return
+                        recoveryCursor = activePlayer?.currentMediaItem?.let {
+                            ViewerPlaybackPolicy.Cursor(it.mediaId, (activePlayer?.currentPosition ?: 0L).coerceAtLeast(0L))
+                        } ?: recoveryCursor
+                        saveFeatureSnapshot(ownerId, activePlayer)
+                        playbackFailureRetryable = error.errorCode in listOf(
+                            androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                            androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                            androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                            androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                        )
+                        playbackPreparationMessage = "Playback interrupted. Retry to continue from the same position."
+                        // Keep the same episode and fullscreen player, including its cursor.
+                        // Media3 handles ordinary buffering; only terminal errors enter recovery.
                     }
                 }
                 activePlayer?.addListener(listener)
@@ -1013,18 +1051,16 @@ class MainActivity : ComponentActivity() {
                         FullscreenPlayerScreen(
                             movie = currentMovie, player = player,
                             quality = playerQuality, onQuality = { value ->
-                                player?.let { p -> watchPositions = watchPositions + (currentMovie.id to p.currentPosition) }
                                 playerQuality = value
                                 getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).edit().putString("video_quality", value).apply()
                             },
                             subtitles = if (playingTrailer) emptyList() else currentMovie.subtitles, subtitleSelection = subtitleSelection,
                             subtitleMessage = subtitlePlaybackMessage, onSubtitle = { value ->
-                                player?.takeIf { it.currentMediaItem?.mediaId == "oaflix-feature" }?.let { p -> watchPositions = watchPositions + (currentMovie.id to p.currentPosition) }
                                 if (subtitleSelection == value && subtitlePlaybackMessage.isNotBlank()) playbackRetry++
                                 else subtitleSelection = value
                             },
                             audioTracks = currentMovie.audioTracks, audioSelection = audioSelection, onAudio = { value ->
-                                player?.let { p -> watchPositions = watchPositions + (currentMovie.id to p.currentPosition) }; audioSelection = value
+                                audioSelection = value
                             },
                             playbackSpeed = playbackSpeed, onSpeed = { playbackSpeed = it },
                             hasNext = !playingTrailer && nextPlayableContent != null,
@@ -1032,7 +1068,13 @@ class MainActivity : ComponentActivity() {
                                 if (it.contentType == "movie_part") "PART ${it.partNumber ?: 1}"
                                 else "S${it.seasonNumber ?: 1} · EP${it.episodeNumber ?: 1}"
                             } ?: "",
-                            autoPlayNext = autoPlayNext, onAutoPlayNext = { autoPlayNext = it },
+                            autoPlayNext = autoPlayNext, onAutoPlayNext = {
+                                autoPlayNext = it
+                                getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).edit().putBoolean("auto_next", it).apply()
+                            },
+                            playbackMessage = playbackPreparationMessage,
+                            preparingPlayback = playbackPreparationMessage.isBlank() && (player?.currentMediaItem == null || (playbackPreparing && player?.playerError != null)),
+                            onRetryPlayback = { retryCurrentPlayback() },
                             locked = isPlayerLocked, onLock = { isPlayerLocked = !isPlayerLocked },
                             brightness = playerBrightness, onBrightness = { value ->
                                 playerBrightness = value.coerceIn(0.1f, 1f)
@@ -1045,7 +1087,10 @@ class MainActivity : ComponentActivity() {
                                 playerVolume = targetVolume.toFloat() / maxVolume.toFloat()
                             },
                             onBack = { closePlayerAndSave() },
-                            onNext = { nextPlayableContent?.let { selected = it; playingTrailer = false } },
+                            onNext = {
+                                if (selected?.id == currentMovie.id && !playingTrailer)
+                                    nextPlayableContent?.let { selected = it; playingTrailer = false }
+                            },
                             isPlayingIntro = playingIntro,
                             onSkipIntro = { end ->
                                 player?.let { active ->
@@ -1094,14 +1139,16 @@ class MainActivity : ComponentActivity() {
                             },
                             onPlay = {
                                 if (MovieDetailPolicy.canPlayFeature(selectedMovie, offlineUris[selectedMovie.id] != null)) {
-                                    val needsResolve = playingTrailer || resolvedPlaybackKey != (selectedMovie.id to false) || resolvedPlaybackUrl.isNullOrBlank()
+                                    val needsResolve = playingTrailer || resolvedPlaybackKey != (selectedMovie.id to false) ||
+                                        resolvedPlaybackUrl.isNullOrBlank() || player?.playerError != null
                                     playingTrailer = false
                                     isPlayerOpen = true
                                     featureMessage = ""
-                                    playbackPreparationMessage = ""
-                                    if (needsResolve) playbackRetry++
+                                    if (needsResolve) retryCurrentPlayback()
                                     else player?.apply {
-                                        if (playerError != null || playbackState == androidx.media3.common.Player.STATE_IDLE || playbackState == androidx.media3.common.Player.STATE_ENDED) prepare()
+                                        if (playbackState == androidx.media3.common.Player.STATE_ENDED)
+                                            seekTo(currentMediaItemIndex, 0L)
+                                        if (playbackState == androidx.media3.common.Player.STATE_IDLE) prepare()
                                         play()
                                     }
                                 }
@@ -2526,13 +2573,23 @@ private fun DetailRelatedContentCard(movie: Movie, onOpenContent: (Movie) -> Uni
     }
 }
 
+private fun toggleViewerPlayback(player: ExoPlayer) {
+    if (player.playerError != null || player.currentMediaItem == null) return
+    if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+        player.seekTo(player.currentMediaItemIndex, 0L)
+        player.play()
+    } else if (player.playWhenReady) player.pause() else player.play()
+}
+
 @Composable
 private fun FullscreenPlayerScreen(
     movie: Movie, player: ExoPlayer?, quality: String, onQuality: (String) -> Unit,
     subtitles: List<ViewerSubtitle>, subtitleSelection: String, subtitleMessage: String, onSubtitle: (String) -> Unit,
     audioTracks: List<ViewerAudioTrack>, audioSelection: String?, onAudio: (String?) -> Unit,
     playbackSpeed: Float, onSpeed: (Float) -> Unit, hasNext: Boolean, nextLabel: String,
-    autoPlayNext: Boolean, onAutoPlayNext: (Boolean) -> Unit, locked: Boolean, onLock: () -> Unit,
+    autoPlayNext: Boolean, onAutoPlayNext: (Boolean) -> Unit,
+    playbackMessage: String, preparingPlayback: Boolean, onRetryPlayback: () -> Unit,
+    locked: Boolean, onLock: () -> Unit,
     brightness: Float, onBrightness: (Float) -> Unit, volume: Float, onVolume: (Float) -> Unit,
     onBack: () -> Unit, onNext: () -> Unit, isPlayingIntro: Boolean, onSkipIntro: (Int) -> Unit
 ) {
@@ -2540,7 +2597,7 @@ private fun FullscreenPlayerScreen(
     var subtitlesOpen by remember { mutableStateOf(false) }
     var audioOpen by remember { mutableStateOf(false) }
     var speedOpen by remember { mutableStateOf(false) }
-    var position by remember { mutableLongStateOf(0L) }
+    var position by remember(player, movie.id) { mutableLongStateOf(0L) }
     var showBrightness by remember { mutableStateOf(false) }
     var showVolume by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf("") }
@@ -2595,7 +2652,8 @@ private fun FullscreenPlayerScreen(
         }
     }
     var duration by remember(player) { mutableLongStateOf(playlistDuration(player)) }
-    var nextCountdownSeconds by remember(movie.id) { mutableIntStateOf(-1) }
+    var nextCountdownSeconds by remember(player, movie.id) { mutableStateOf<Int?>(null) }
+    var wantsToPlay by remember(player) { mutableStateOf(player?.playWhenReady == true) }
     val latestOnNext by rememberUpdatedState(onNext)
     val gestureContext = LocalContext.current
     val latestPlayer by rememberUpdatedState(player)
@@ -2642,30 +2700,12 @@ private fun FullscreenPlayerScreen(
             position = playlistPosition(player)
             duration = playlistDuration(player)
             isPlaying = player?.isPlaying == true
-            delay(250)
-        }
-    }
-    LaunchedEffect(player, movie.id, hasNext, autoPlayNext) {
-        nextCountdownSeconds = -1
-        val activePlayer = player
-        if (!hasNext || !autoPlayNext || movie.contentType != "episode" || activePlayer == null) return@LaunchedEffect
-        while (activePlayer.duration <= 0L || activePlayer.duration - activePlayer.currentPosition > 15_000L) {
-            if (activePlayer.playbackState == androidx.media3.common.Player.STATE_ENDED) return@LaunchedEffect
-            delay(250)
-        }
-        var seconds = 15
-        nextCountdownSeconds = seconds
-        while (seconds > 0 && activePlayer.playbackState != androidx.media3.common.Player.STATE_ENDED) {
-            if (!activePlayer.isPlaying) {
-                delay(500)
-                continue
+            wantsToPlay = player?.let { it.playWhenReady && it.playbackState != androidx.media3.common.Player.STATE_ENDED && it.playerError == null } == true
+            nextCountdownSeconds = player?.let {
+                ViewerPlaybackPolicy.nextHintSeconds(it.currentMediaItem?.mediaId, it.duration, it.currentPosition)
             }
-            delay(1_000)
-            seconds -= 1
-            nextCountdownSeconds = seconds
+            delay(250)
         }
-        if (seconds <= 0 && activePlayer.isPlaying && hasNext && autoPlayNext) latestOnNext()
-        nextCountdownSeconds = -1
     }
     LaunchedEffect(isPlaying, controlsVisible) {
         if (isPlaying && controlsVisible && !locked) {
@@ -2687,10 +2727,10 @@ private fun FullscreenPlayerScreen(
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING); setKeepContentOnPlayerReset(true)
             isFocusable = true; isFocusableInTouchMode = true
             setOnKeyListener { _, keyCode, event ->
-                if (locked) true else if (event.action != KeyEvent.ACTION_DOWN) false else when (keyCode) {
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { player?.let { if (it.isPlaying) it.pause() else it.play() }; true }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { seekPlaylistTo(player, (playlistPosition(player) - 10_000L).coerceAtLeast(0L)); true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { seekPlaylistTo(player, (playlistPosition(player) + 10_000L).coerceAtMost(playlistDuration(player).takeIf { it > 0L } ?: Long.MAX_VALUE)); true }
+                if (latestLocked) true else if (event.action != KeyEvent.ACTION_DOWN) false else when (keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { latestPlayer?.let { toggleViewerPlayback(it) }; true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { seekPlaylistTo(latestPlayer, (playlistPosition(latestPlayer) - 10_000L).coerceAtLeast(0L)); true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { seekPlaylistTo(latestPlayer, (playlistPosition(latestPlayer) + 10_000L).coerceAtMost(playlistDuration(latestPlayer).takeIf { it > 0L } ?: Long.MAX_VALUE)); true }
                     else -> false
                 }
             }
@@ -2754,12 +2794,12 @@ private fun FullscreenPlayerScreen(
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.62f))
                     .clickable {
-                        player?.let { p -> if (p.isPlaying) p.pause() else p.play() }
+                        player?.let { p -> toggleViewerPlayback(p) }
                         controlsVisible = true
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text(if (isPlaying) "Ⅱ" else "▶", color = Color.White,
+                Text(if (wantsToPlay) "Ⅱ" else "▶", color = Color.White,
                     fontSize = 38.sp, fontWeight = FontWeight.Black)
             }
             Row(Modifier.fillMaxWidth().align(Alignment.TopStart).background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2819,9 +2859,9 @@ private fun FullscreenPlayerScreen(
                 }
             }
         }
-        val remainingToEnd = (duration - position).coerceAtLeast(0L)
-        if (!locked && hasNext && movie.contentType == "episode" && duration > 0L && remainingToEnd <= 20_000L) {
-            val progress = if (nextCountdownSeconds >= 0) ((15 - nextCountdownSeconds) / 15f).coerceIn(0f, 1f) else 0f
+        val secondsLeft = nextCountdownSeconds
+        if (!locked && hasNext && movie.contentType == "episode" && secondsLeft != null && playbackMessage.isBlank() && !preparingPlayback) {
+            val progress = if (autoPlayNext) ((20 - secondsLeft) / 20f).coerceIn(0f, 1f) else 0f
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 112.dp)
                     .width(218.dp).clip(RoundedCornerShape(12.dp))
@@ -2833,11 +2873,29 @@ private fun FullscreenPlayerScreen(
                     Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Accent))
                 }
                 Column {
-                    Text(if (nextCountdownSeconds >= 0) "UP NEXT  ·  ${nextCountdownSeconds}s" else "UP NEXT",
+                    Text(if (autoPlayNext) "UP NEXT  ·  ${secondsLeft}s" else "UP NEXT",
                         color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Black)
                     Text("${if (nextLabel.isBlank()) "NEXT EPISODE" else nextLabel}  〉  PLAY NOW",
                         color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 4.dp, bottom = 5.dp))
+                }
+            }
+        }
+        if (preparingPlayback || playbackMessage.isNotBlank()) {
+            Column(
+                Modifier.align(Alignment.Center).widthIn(max = 320.dp)
+                    .clip(RoundedCornerShape(16.dp)).background(Color(0xE6101115)).padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (preparingPlayback) {
+                    CircularProgressIndicator(color = Accent, modifier = Modifier.size(30.dp))
+                    Text("Preparing your video…", color = Color.White, fontSize = 14.sp)
+                } else {
+                    Text(playbackMessage, color = Color.White, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    if (!locked) Button(onClick = onRetryPlayback, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                        Text("RETRY", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
