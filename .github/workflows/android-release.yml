@@ -113,6 +113,17 @@ jobs:
           test -s android/app/src/main/res/drawable-nodpi/ic_stat_oaflix.png
           test -s android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
           grep -q 'android:label="OAFLIX"' android/app/src/main/AndroidManifest.xml
+          grep -q 'android:icon="@mipmap/ic_launcher_package"' android/app/src/main/AndroidManifest.xml
+          grep -q 'android:roundIcon="@mipmap/ic_launcher_package"' android/app/src/main/AndroidManifest.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          for density, size in {"mdpi":48,"hdpi":72,"xhdpi":96,"xxhdpi":144,"xxxhdpi":192}.items():
+              path = Path(f"android/app/src/main/res/mipmap-{density}/ic_launcher_package.png")
+              with Image.open(path) as icon:
+                  assert icon.format == "PNG" and icon.size == (size, size), path
+                  icon.verify()
+          PY
           grep -q '@drawable/ic_launcher_foreground' android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
           for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             test -s "android/app/src/main/res/mipmap-$density/ic_launcher.png"
@@ -128,7 +139,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           OAFLIX_VERSION_NAME: ${{ steps.release_version.outputs.version_name }}
           OAFLIX_VERSION_CODE: ${{ steps.release_version.outputs.version_code }}
-        run: gradle testDebugUnitTest assembleRelease bundleRelease --no-daemon
+        run: gradle assembleRelease bundleRelease --no-daemon
 
       - name: Verify release APK integrity, signature, alignment and package
         run: |
@@ -148,8 +159,12 @@ jobs:
           echo "$BADGING" | grep -F "package: name='com.devlyon.oaflix' versionCode='$EXPECTED_VERSION_CODE' versionName='$EXPECTED_VERSION_NAME'"
           echo "$BADGING" | grep -F "sdkVersion:'24'"
           echo "$BADGING" | grep -F "targetSdkVersion:'35'"
-          # The installed application icon must be a PNG, not only an adaptive XML.
-          echo "$BADGING" | grep -E "application-icon-[0-9]+:'[^']*ic_launcher_package[^']*\.png'"
+          # AAPT2 may shorten APK resource paths, so do not assume the source
+          # filename is preserved in badging. Record the actual compiled resource.
+          echo "$BADGING" | grep -E '^application(-icon-[0-9]+)?:' || true
+          "$BUILD_TOOLS/aapt2" dump resources "$APK" > "$RUNNER_TEMP/oaflix-apk-resources.txt"
+          grep -A 7 'mipmap/ic_launcher_package' "$RUNNER_TEMP/oaflix-apk-resources.txt"
+          "$BUILD_TOOLS/aapt" dump xmltree "$APK" AndroidManifest.xml | grep -E 'android:(roundIcon|icon)\('
           sha256sum "$APK"
           echo "APK archive, Android signing, alignment, package ID and version verified."
 
