@@ -141,7 +141,8 @@ data class Movie(
     val brandIntroVideoPath: String? = null, val introVideoPath: String? = null,
     val contentType: String = "movie", val parentContentId: String? = null,
     val seasonNumber: Int? = null, val episodeNumber: Int? = null,
-    val partNumber: Int? = null, val episodeTitle: String? = null, val isAvailable: Boolean = true, val releaseDate: String? = null
+    val partNumber: Int? = null, val episodeTitle: String? = null, val isAvailable: Boolean = true, val releaseDate: String? = null,
+    val isTrailerAvailable: Boolean = isAvailable
 )
 
 data class PlaybackRendition(val label: String, val height: Int, val path: String, val default: Boolean = false)

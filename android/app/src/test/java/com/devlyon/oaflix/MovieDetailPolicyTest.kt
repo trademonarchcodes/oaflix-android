@@ -15,9 +15,12 @@ class MovieDetailPolicyTest {
     }
 
     @Test fun upcomingTitlesDoNotPrepareEvenWhenMediaPathExists() {
-        val upcoming = base.copy(isAvailable = false, videoPath = "movie.mp4", trailerPath = "trailer.mp4")
+        val upcoming = base.copy(isAvailable = false, isTrailerAvailable = false, videoPath = "movie.mp4", trailerPath = "trailer.mp4")
         assertFalse(MovieDetailPolicy.canPrepare(upcoming, false))
         assertFalse(MovieDetailPolicy.canPrepare(upcoming, true))
+        val approvedTrailer = upcoming.copy(isTrailerAvailable = true)
+        assertTrue(MovieDetailPolicy.canPrepare(approvedTrailer, true))
+        assertFalse(MovieDetailPolicy.canPrepare(approvedTrailer, false))
     }
 
     @Test fun releasedEpisodesAndFilmsPrepareOnlyWhenMediaExists() {

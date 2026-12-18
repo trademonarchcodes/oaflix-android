@@ -699,7 +699,8 @@ class OaflixApi(context: Context) {
                 partNumber = (row["part_number"] as? Number)?.toInt(),
                 episodeTitle = row["episode_title"]?.toString(),
                 isAvailable = !isEmbargoed,
-                releaseDate = releaseDate
+                releaseDate = releaseDate,
+                isTrailerAvailable = !isUnpublished && !episodeParentUnavailable && trailerPath.isNotBlank()
             )
         }
 

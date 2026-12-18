@@ -8,7 +8,7 @@ internal object MovieDetailPolicy {
                 movie.playbackSources.any { it.path.isNotBlank() })
 
     fun canPlayTrailer(movie: Movie): Boolean =
-        movie.isAvailable && (!movie.trailerPath.isNullOrBlank() || !movie.trailer.isNullOrBlank())
+        movie.isTrailerAvailable && (!movie.trailerPath.isNullOrBlank() || !movie.trailer.isNullOrBlank())
 
     fun canPrepare(movie: Movie, playingTrailer: Boolean, hasOfflineVideo: Boolean = false): Boolean =
         if (playingTrailer) canPlayTrailer(movie) else canPlayFeature(movie, hasOfflineVideo)
