@@ -172,6 +172,11 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        persistActivePlaybackProgress?.invoke()
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -297,7 +302,7 @@ class MainActivity : ComponentActivity() {
             var likedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             var reminderIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             var viewedIds by remember { mutableStateOf<List<String>>(emptyList()) }
-            var watchPositions by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+            var watchPositions by remember { mutableStateOf(api.localWatchPositions()) }
             var watchProgressLoaded by remember { mutableStateOf(false) }
             var offlineEntries by remember { mutableStateOf<List<OfflineEntry>>(emptyList()) }
             var offlineUris by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
@@ -306,15 +311,14 @@ class MainActivity : ComponentActivity() {
             var selected by remember { mutableStateOf<Movie?>(null) }
             var playingTrailer by remember { mutableStateOf(false) }
             var isPlayerOpen by remember { mutableStateOf(false) }
-            // Only explicit Resume actions use saved feature progress on a fresh session.
+            // Explicit viewing actions restore history when available; a fresh Next starts at the opening.
             var resumeRequested by remember { mutableStateOf(false) }
             var playbackPreparationMessage by remember(selected?.id, playingTrailer, isPlayerOpen) { mutableStateOf("") }
             var playbackPreparing by remember(selected?.id, playingTrailer, isPlayerOpen) { mutableStateOf(false) }
             var playbackFailureRetryable by remember(selected?.id, playingTrailer, isPlayerOpen) { mutableStateOf(false) }
             var recoveryAttempts by remember(selected?.id, playingTrailer, isPlayerOpen) { mutableIntStateOf(0) }
             var recoveryCursor by remember(selected?.id, playingTrailer, isPlayerOpen) { mutableStateOf<ViewerPlaybackPolicy.Cursor?>(null) }
-            // A new viewing session can show the official opening, then resume the feature.
-            var pendingFeatureResumeMs by remember(selected?.id, playingTrailer, isPlayerOpen) { mutableLongStateOf(0L) }
+            var probedDurations by remember(selected?.id, playingTrailer, isPlayerOpen) { mutableStateOf<Map<String, Long>>(emptyMap()) }
             var resolvedPlaybackRevision by remember { mutableIntStateOf(0) }
             val watchProgressWrites = remember { Mutex() }
             var refreshingEpisodes by remember(selected?.id) { mutableStateOf(selected?.contentType == "series") }
@@ -613,6 +617,8 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(signedIn) {
                 if (signedIn) {
+                    watchPositions = api.localWatchPositions()
+                    watchProgressLoaded = false
                     // Check quietly at sign-in/app start so available updates can notify without a manual check.
                     updater.checkForUpdates()
                     busy = true
@@ -709,6 +715,8 @@ class MainActivity : ComponentActivity() {
                     ExoPlayer.Builder(this@MainActivity)
                         .setTrackSelector(selector)
                         .setLoadControl(loadControl)
+                        .setUseLazyPreparation(false)
+                        .setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
                         .build()
                 }
             }
@@ -812,10 +820,11 @@ class MainActivity : ComponentActivity() {
                         .setMaxVideoBitrate(maxBitrate).build()
                 }
             }
-            LaunchedEffect(player, selected?.id, playingTrailer, resolvedPlaybackRevision, watchProgressLoaded || !resumeRequested) {
+            val resumeHistoryReady = watchProgressLoaded || !resumeRequested || (selected?.id?.let { watchPositions.containsKey(it) } == true)
+            LaunchedEffect(player, selected?.id, playingTrailer, resolvedPlaybackRevision, resumeHistoryReady) {
                 val activePlayer = player ?: return@LaunchedEffect
                 if (resolvedPlaybackKey != (selected?.id to playingTrailer)) return@LaunchedEffect
-                if (!playingTrailer && resumeRequested && !watchProgressLoaded) return@LaunchedEffect
+                if (!playingTrailer && !resumeHistoryReady) return@LaunchedEffect
                 val featureUrl = resolvedPlaybackUrl
                 if (featureUrl.isNullOrBlank()) return@LaunchedEffect
                 val items = mutableListOf<MediaItem>()
@@ -844,9 +853,8 @@ class MainActivity : ComponentActivity() {
                     ViewerPlaybackPolicy.Cursor(it.mediaId, activePlayer.currentPosition.coerceAtLeast(0L))
                 }
                 val savedFeaturePosition = if (playingTrailer) 0L else (selected?.id?.let { watchPositions[it] } ?: 0L)
-                val start = ViewerPlaybackPolicy.startSession(items.map { it.mediaId }, currentCursor, savedFeaturePosition, resumeRequested)
-                if (currentCursor == null) pendingFeatureResumeMs = start.resumeFeatureAfterIntroMs
-                if (items[start.index].mediaId == ViewerPlaybackPolicy.FEATURE) pendingFeatureResumeMs = 0L
+                val savedCursor = if (!playingTrailer && resumeRequested) selected?.id?.let { api.cachedPlaybackCursor(it) } else null
+                val start = ViewerPlaybackPolicy.startSession(items.map { it.mediaId }, currentCursor, savedFeaturePosition, resumeRequested, savedCursor)
                 val shouldPlay = isPlayerOpen && activePlayer.playWhenReady
                 activePlayer.trackSelectionParameters = activePlayer.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, playingTrailer || subtitleSelection == "off")
@@ -857,31 +865,56 @@ class MainActivity : ComponentActivity() {
                 activePlayer.playWhenReady = shouldPlay
                 activePlayer.prepare()
             }
-            // Keep local history immediately; serialize writes so a late network response
-            // cannot overwrite a newer resume point from this player.
-            fun saveFeatureSnapshot(movieId: String?, active: ExoPlayer?) {
-                if (movieId == null || active == null || active.currentMediaItem?.mediaId != ViewerPlaybackPolicy.FEATURE) return
+            // Probe unknown durations without delaying the opening or loading full files into app memory.
+            // Media3's measured duration wins when its timeline is available.
+            LaunchedEffect(player, resolvedPlaybackRevision) {
+                val active = player ?: return@LaunchedEffect
+                if (resolvedPlaybackKey != (selected?.id to playingTrailer)) return@LaunchedEffect
+                val sources = listOf(
+                    (if (playingTrailer) ViewerPlaybackPolicy.TRAILER else ViewerPlaybackPolicy.FEATURE) to resolvedPlaybackUrl,
+                    ViewerPlaybackPolicy.BRAND to resolvedBrandIntroUrl,
+                    ViewerPlaybackPolicy.CREATOR to resolvedCreatorIntroUrl
+                )
+                for ((mediaId, uri) in sources) {
+                    if (uri.isNullOrBlank() || (probedDurations[mediaId] ?: 0L) > 0L) continue
+                    val measured = measuredPlaylistDurations(active)[mediaId]
+                    val result = measured ?: withContext(Dispatchers.IO) { probeVideoDuration(this@MainActivity, uri) }
+                    if (result != null && result > 0L) probedDurations = probedDurations + (mediaId to result)
+                }
+            }
+
+            // Save the actual clip and its precise timestamp, not a rounded or guessed
+            // global time. Keep a local checkpoint even if the network is unavailable.
+            fun savePlaybackSnapshot(movieId: String?, active: ExoPlayer?, syncRemote: Boolean = true) {
+                val mediaId = (active ?: return).currentMediaItem?.mediaId ?: return
+                if (movieId == null || !ViewerPlaybackPolicy.isResumeItem(mediaId)) return
                 val duration = active.duration.coerceAtLeast(0L)
-                val position = if (active.playbackState == androidx.media3.common.Player.STATE_ENDED && duration > 0L)
-                    duration else active.currentPosition.coerceAtLeast(0L)
-                if (position <= 0L) return
-                watchPositions = if (ViewerPlaybackPolicy.isFinished(position, duration)) watchPositions - movieId
-                    else watchPositions + (movieId to position)
+                val ended = mediaId == ViewerPlaybackPolicy.FEATURE && active.playbackState == androidx.media3.common.Player.STATE_ENDED
+                val position = if (ended && duration > 0L) duration else active.currentPosition.coerceAtLeast(0L)
+                if (position == 0L && duration == 0L && active.playbackState == androidx.media3.common.Player.STATE_IDLE) return
+                val bookmark = ViewerPlaybackPolicy.Bookmark(
+                    ViewerPlaybackPolicy.Cursor(mediaId, position), duration, System.currentTimeMillis(), ended)
+                api.cachePlaybackBookmark(movieId, bookmark)
+                watchPositions = if (bookmark.completed) watchPositions - movieId
+                    else watchPositions + (movieId to bookmark.historyMarker)
+                // Keep the existing, feature-relative server history compatible with older clients.
+                // Opening-clip bookmarks remain exact on this device.
+                if (!syncRemote || mediaId != ViewerPlaybackPolicy.FEATURE) return
                 lifecycleScope.launch {
                     watchProgressWrites.withLock {
                         val saved = withContext(Dispatchers.IO) {
-                            runCatching { api.saveWatchProgress(movieId, position, duration) }
+                            runCatching { api.saveWatchProgress(movieId, position, duration, bookmark.savedAtMs) }
                         }
                         saved.onSuccess {
-                            if (featureMessage.startsWith("Couldn't save your viewing progress")) featureMessage = ""
+                            if (featureMessage.startsWith("Viewing progress saved on this device")) featureMessage = ""
                         }.onFailure {
-                            featureMessage = "Couldn't save your viewing progress. OAFLIX will retry while you watch."
+                            featureMessage = "Viewing progress saved on this device. OAFLIX will retry syncing while you watch."
                         }
                     }
                 }
             }
             fun closePlayerAndSave() {
-                if (!playingTrailer) saveFeatureSnapshot(selected?.id, player)
+                if (!playingTrailer) savePlaybackSnapshot(selected?.id, player)
                 player?.pause()
                 isPlayerOpen = false
                 isPlayerLocked = false
@@ -897,12 +930,17 @@ class MainActivity : ComponentActivity() {
                 // a progress update, or a network buffer.
                 active.playWhenReady = isPlayerOpen
                 if (!isPlayerOpen || playingTrailer || id == null) return@LaunchedEffect
+                var lastRemoteSync = android.os.SystemClock.elapsedRealtime()
                 while (selected?.id == id && isPlayerOpen && !playingTrailer) {
-                    val attemptsAtStart = recoveryAttempts
-                    delay(15_000L)
-                    if (active.isPlaying && active.currentMediaItem?.mediaId == ViewerPlaybackPolicy.FEATURE) {
-                        saveFeatureSnapshot(id, active)
-                        if (recoveryAttempts == attemptsAtStart && !playbackPreparing && playbackPreparationMessage.isBlank()) recoveryAttempts = 0
+                    delay(1_000L)
+                    if (active.isPlaying && ViewerPlaybackPolicy.isResumeItem(active.currentMediaItem?.mediaId)) {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        val sync = now - lastRemoteSync >= 15_000L
+                        savePlaybackSnapshot(id, active, sync)
+                        if (sync) {
+                            lastRemoteSync = now
+                            if (!playbackPreparing && playbackPreparationMessage.isBlank()) recoveryAttempts = 0
+                        }
                     }
                 }
             }
@@ -910,7 +948,7 @@ class MainActivity : ComponentActivity() {
             DisposableEffect(player, selected?.id) {
                 val activeId = selected?.id
                 val activePlayer = player
-                val saveSnapshot: () -> Unit = { saveFeatureSnapshot(activeId, activePlayer) }
+                val saveSnapshot: () -> Unit = { savePlaybackSnapshot(activeId, activePlayer) }
                 persistActivePlaybackProgress = saveSnapshot
                 onDispose {
                     if (persistActivePlaybackProgress === saveSnapshot) persistActivePlaybackProgress = null
@@ -948,24 +986,23 @@ class MainActivity : ComponentActivity() {
                         when (mediaItem?.mediaId) {
                             "oaflix-brand-intro" -> { playingBrandIntro = true; playingIntro = false }
                             "oaflix-creator-intro" -> { playingBrandIntro = false; playingIntro = true }
-                            "oaflix-feature", "oaflix-trailer" -> {
-                                playingBrandIntro = false; playingIntro = false
-                                if (mediaItem?.mediaId == ViewerPlaybackPolicy.FEATURE && pendingFeatureResumeMs > 0L) {
-                                    val resumePosition = pendingFeatureResumeMs
-                                    pendingFeatureResumeMs = 0L
-                                    // Respect a viewer's manual timeline seek. Only a natural
-                                    // transition from the opening restores queued progress.
-                                    if (reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
-                                        activePlayer?.let { it.seekTo(it.currentMediaItemIndex, resumePosition) }
-                                }
-                            }
+                            "oaflix-feature", "oaflix-trailer" -> { playingBrandIntro = false; playingIntro = false }
                         }
+                        if (reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !trailerMode)
+                            savePlaybackSnapshot(ownerId, activePlayer, false)
+                    }
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        if (!playWhenReady && isCurrentSession() && !trailerMode) savePlaybackSnapshot(ownerId, activePlayer)
+                    }
+                    override fun onPositionDiscontinuity(oldPosition: androidx.media3.common.Player.PositionInfo, newPosition: androidx.media3.common.Player.PositionInfo, reason: Int) {
+                        if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_SEEK && isCurrentSession() && !trailerMode)
+                            savePlaybackSnapshot(ownerId, activePlayer)
                     }
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (!isCurrentSession() || trailerMode || activePlayer == null) return
                         val ended = playbackState == androidx.media3.common.Player.STATE_ENDED
                         if (ended && activePlayer.currentMediaItem?.mediaId == ViewerPlaybackPolicy.FEATURE)
-                            saveFeatureSnapshot(ownerId, activePlayer)
+                            savePlaybackSnapshot(ownerId, activePlayer)
                         if (ViewerPlaybackPolicy.canAutoAdvance(
                                 isCurrentSession(), isPlayerOpen, autoPlayNext, nextPlayableContent != null,
                                 activePlayer.currentMediaItem?.mediaId, ended, activePlayer.playerError != null
@@ -980,7 +1017,7 @@ class MainActivity : ComponentActivity() {
                         recoveryCursor = activePlayer?.currentMediaItem?.let {
                             ViewerPlaybackPolicy.Cursor(it.mediaId, (activePlayer?.currentPosition ?: 0L).coerceAtLeast(0L))
                         } ?: recoveryCursor
-                        saveFeatureSnapshot(ownerId, activePlayer)
+                        savePlaybackSnapshot(ownerId, activePlayer)
                         playbackFailureRetryable = error.errorCode in listOf(
                             androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
                             androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
@@ -1068,7 +1105,7 @@ class MainActivity : ComponentActivity() {
                     } else if (selected != null && isPlayerOpen) {
                         val currentMovie = selected!!
                         FullscreenPlayerScreen(
-                            movie = currentMovie, player = player,
+                            movie = currentMovie, player = player, probedDurations = probedDurations,
                             quality = playerQuality, onQuality = { value ->
                                 playerQuality = value
                                 getSharedPreferences("oaflix_viewer_settings", MODE_PRIVATE).edit().putString("video_quality", value).apply()
@@ -1117,11 +1154,7 @@ class MainActivity : ComponentActivity() {
                                         val featureIndex = (0 until active.mediaItemCount).firstOrNull {
                                             active.getMediaItemAt(it).mediaId == "oaflix-feature"
                                         }
-                                        if (featureIndex != null) {
-                                            val resumePosition = pendingFeatureResumeMs
-                                            pendingFeatureResumeMs = 0L
-                                            active.seekTo(featureIndex, resumePosition)
-                                        }
+                                        if (featureIndex != null) active.seekTo(featureIndex, 0L)
                                     } else {
                                         active.seekTo(active.currentMediaItemIndex, end * 1000L)
                                     }
@@ -1157,13 +1190,13 @@ class MainActivity : ComponentActivity() {
                             seriesEpisodes = seriesEpisodes,
                             movieParts = movieParts,
                             onOpenContent = {
-                                resumeRequested = false
+                                resumeRequested = true
                                 selected = it; playingTrailer = false
                                 isPlayerOpen = MovieDetailPolicy.canPlayFeature(it, offlineUris[it.id] != null)
                             },
                             onPlay = {
                                 if (MovieDetailPolicy.canPlayFeature(selectedMovie, offlineUris[selectedMovie.id] != null)) {
-                                    resumeRequested = ViewerPlaybackPolicy.shouldResumeFromPlayButton(watchPositions[selectedMovie.id] ?: 0L)
+                                    resumeRequested = true
                                     playingTrailer = false
                                     isPlayerOpen = true
                                     featureMessage = ""
@@ -2598,9 +2631,36 @@ private fun toggleViewerPlayback(player: ExoPlayer) {
     } else if (player.playWhenReady) player.pause() else player.play()
 }
 
+private fun measuredPlaylistDurations(active: ExoPlayer): Map<String, Long> {
+    val timeline = active.currentTimeline
+    val window = androidx.media3.common.Timeline.Window()
+    val measured = mutableMapOf<String, Long>()
+    for (index in 0 until timeline.windowCount) {
+        val current = timeline.getWindow(index, window)
+        if (current.durationMs > 0L) measured[current.mediaItem.mediaId] = current.durationMs
+    }
+    active.currentMediaItem?.let { if (active.duration > 0L) measured[it.mediaId] = active.duration }
+    return measured
+}
+
+/** Read metadata only, on the IO dispatcher; never decode video frames for the timeline. */
+private fun probeVideoDuration(context: android.content.Context, source: String): Long? {
+    val retriever = runCatching { android.media.MediaMetadataRetriever() }.getOrNull() ?: return null
+    return try {
+        val uri = Uri.parse(source)
+        when (uri.scheme) {
+            "https", "http" -> retriever.setDataSource(source, emptyMap<String, String>())
+            "content", "file", "android.resource" -> retriever.setDataSource(context, uri)
+            else -> retriever.setDataSource(source)
+        }
+        retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0L }
+    } catch (_: Exception) { null }
+    finally { runCatching { retriever.release() } }
+}
+
 @Composable
 private fun FullscreenPlayerScreen(
-    movie: Movie, player: ExoPlayer?, quality: String, onQuality: (String) -> Unit,
+    movie: Movie, player: ExoPlayer?, probedDurations: Map<String, Long>, quality: String, onQuality: (String) -> Unit,
     subtitles: List<ViewerSubtitle>, subtitleSelection: String, subtitleMessage: String, onSubtitle: (String) -> Unit,
     audioTracks: List<ViewerAudioTrack>, audioSelection: String?, onAudio: (String?) -> Unit,
     playbackSpeed: Float, onSpeed: (Float) -> Unit, hasNext: Boolean, nextLabel: String,
@@ -2614,61 +2674,44 @@ private fun FullscreenPlayerScreen(
     var subtitlesOpen by remember { mutableStateOf(false) }
     var audioOpen by remember { mutableStateOf(false) }
     var speedOpen by remember { mutableStateOf(false) }
-    var position by remember(player, movie.id) { mutableLongStateOf(0L) }
+    var position by remember(player, movie.id) { mutableStateOf<Long?>(null) }
+    var duration by remember(player, movie.id) { mutableStateOf<Long?>(null) }
+    var scrubFraction by remember(player, movie.id) { mutableStateOf<Float?>(null) }
     var showBrightness by remember { mutableStateOf(false) }
     var showVolume by remember { mutableStateOf(false) }
     var seekFeedback by remember { mutableStateOf("") }
     var controlsVisible by remember { mutableStateOf(true) }
     var isPlaying by remember(player) { mutableStateOf(player?.isPlaying == true) }
-    fun playlistDuration(active: ExoPlayer?): Long {
-        if (active == null) return 0L
-        val timeline = active.currentTimeline
-        if (timeline.isEmpty) return active.duration.takeIf { it > 0L } ?: 0L
-        val window = androidx.media3.common.Timeline.Window()
-        var total = 0L
-        for (index in 0 until timeline.windowCount) {
-            val itemDuration = timeline.getWindow(index, window).durationMs
-            if (itemDuration == androidx.media3.common.C.TIME_UNSET || itemDuration <= 0L) return 0L
-            total += itemDuration
-        }
-        return total
-    }
-    fun playlistPosition(active: ExoPlayer?): Long {
-        if (active == null) return 0L
-        val timeline = active.currentTimeline
-        if (timeline.isEmpty) return active.currentPosition.coerceAtLeast(0L)
-        val window = androidx.media3.common.Timeline.Window()
-        var elapsed = 0L
-        for (index in 0 until active.currentMediaItemIndex.coerceAtMost(timeline.windowCount - 1)) {
-            val itemDuration = timeline.getWindow(index, window).durationMs
-            if (itemDuration == androidx.media3.common.C.TIME_UNSET || itemDuration <= 0L) return active.currentPosition.coerceAtLeast(0L)
-            elapsed += itemDuration
-        }
-        return elapsed + active.currentPosition.coerceAtLeast(0L)
-    }
-    fun seekPlaylistTo(active: ExoPlayer?, requestedPosition: Long) {
-        if (active == null) return
-        val timeline = active.currentTimeline
-        if (timeline.isEmpty) {
-            active.seekTo(requestedPosition.coerceAtLeast(0L))
-            return
-        }
-        val window = androidx.media3.common.Timeline.Window()
-        var remaining = requestedPosition.coerceAtLeast(0L)
-        for (index in 0 until timeline.windowCount) {
-            val itemDuration = timeline.getWindow(index, window).durationMs
-            if (itemDuration == androidx.media3.common.C.TIME_UNSET || itemDuration <= 0L) {
-                active.seekTo(index, remaining)
-                return
-            }
-            if (remaining < itemDuration || index == timeline.windowCount - 1) {
-                active.seekTo(index, remaining.coerceAtMost(itemDuration))
-                return
-            }
-            remaining -= itemDuration
+    val latestProbedDurations by rememberUpdatedState(probedDurations)
+    var measuredDurations by remember(player, movie.id) { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    fun playlistSegments(active: ExoPlayer?): List<ViewerPlaybackPolicy.Segment> {
+        if (active == null) return emptyList()
+        val measured = measuredPlaylistDurations(active)
+        if (measured.isNotEmpty()) measuredDurations = measuredDurations + measured
+        val known = latestProbedDurations + measuredDurations
+        return (0 until active.mediaItemCount).map { index ->
+            val mediaId = active.getMediaItemAt(index).mediaId
+            ViewerPlaybackPolicy.Segment(mediaId, known[mediaId])
         }
     }
-    var duration by remember(player) { mutableLongStateOf(playlistDuration(player)) }
+    fun playlistProgress(active: ExoPlayer?): ViewerPlaybackPolicy.Progress {
+        val cursor = active?.currentMediaItem?.let {
+            ViewerPlaybackPolicy.Cursor(it.mediaId, active.currentPosition.coerceAtLeast(0L))
+        }
+        return ViewerPlaybackPolicy.progress(playlistSegments(active), cursor)
+    }
+    fun seekPlaylistTo(active: ExoPlayer?, requestedPosition: Long): Boolean {
+        if (active == null) return false
+        val segments = playlistSegments(active)
+        val target = ViewerPlaybackPolicy.target(segments, requestedPosition) ?: return false
+        active.seekTo(target.index, target.positionMs)
+        return true
+    }
+    fun seekRelative(active: ExoPlayer?, delta: Long): Boolean {
+        val progress = playlistProgress(active)
+        val current = progress.positionMs ?: return false
+        return seekPlaylistTo(active, current + delta)
+    }
     var nextCountdownSeconds by remember(player, movie.id) { mutableStateOf<Int?>(null) }
     var wantsToPlay by remember(player) { mutableStateOf(player?.playWhenReady == true) }
     // URL preparation and Media3 buffering use one indicator.
@@ -2699,7 +2742,7 @@ private fun FullscreenPlayerScreen(
     val latestOnVolume by rememberUpdatedState(onVolume)
     var gestureViewWidth by remember { mutableIntStateOf(0) }
     var gestureViewHeight by remember { mutableIntStateOf(0) }
-    val gestureDetector = remember(gestureContext) {
+    val gestureDetector = remember(gestureContext, player, movie.id) {
         GestureDetector(gestureContext, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
@@ -2711,9 +2754,9 @@ private fun FullscreenPlayerScreen(
                 controlsVisible = true
                 val p = latestPlayer ?: return true
                 if (e.x < gestureViewWidth / 2f) {
-                    seekPlaylistTo(p, (playlistPosition(p) - 5_000L).coerceAtLeast(0L)); seekFeedback = "−5 SECONDS"
+                    if (seekRelative(p, -5_000L)) seekFeedback = "−5 SECONDS"
                 } else {
-                    seekPlaylistTo(p, (playlistPosition(p) + 5_000L).coerceAtMost(playlistDuration(p).takeIf { it > 0L } ?: Long.MAX_VALUE)); seekFeedback = "+5 SECONDS"
+                    if (seekRelative(p, 5_000L)) seekFeedback = "+5 SECONDS"
                 }
                 return true
             }
@@ -2732,8 +2775,11 @@ private fun FullscreenPlayerScreen(
     }
     LaunchedEffect(player) {
         while (true) {
-            position = playlistPosition(player)
-            duration = playlistDuration(player)
+            val progress = playlistProgress(player)
+            // If metadata for a previous item is still loading, retain the last known
+            // position instead of resetting to the current clip's local clock.
+            progress.positionMs?.let { position = it }
+            progress.durationMs?.let { duration = it }
             isPlaying = player?.isPlaying == true
             wantsToPlay = player?.let { it.playWhenReady && it.playbackState != androidx.media3.common.Player.STATE_ENDED && it.playerError == null } == true
             nextCountdownSeconds = player?.let {
@@ -2742,8 +2788,8 @@ private fun FullscreenPlayerScreen(
             delay(250)
         }
     }
-    LaunchedEffect(isPlaying, controlsVisible) {
-        if (isPlaying && controlsVisible && !locked) {
+    LaunchedEffect(isPlaying, controlsVisible, scrubFraction != null) {
+        if (isPlaying && controlsVisible && !locked && scrubFraction == null) {
             delay(4_000)
             controlsVisible = false
         }
@@ -2764,8 +2810,8 @@ private fun FullscreenPlayerScreen(
             setOnKeyListener { _, keyCode, event ->
                 if (latestLocked) true else if (event.action != KeyEvent.ACTION_DOWN) false else when (keyCode) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { latestPlayer?.let { toggleViewerPlayback(it) }; true }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { seekPlaylistTo(latestPlayer, (playlistPosition(latestPlayer) - 10_000L).coerceAtLeast(0L)); true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { seekPlaylistTo(latestPlayer, (playlistPosition(latestPlayer) + 10_000L).coerceAtMost(playlistDuration(latestPlayer).takeIf { it > 0L } ?: Long.MAX_VALUE)); true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { seekRelative(latestPlayer, -10_000L); true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { seekRelative(latestPlayer, 10_000L); true }
                     else -> false
                 }
             }
@@ -2858,16 +2904,27 @@ private fun FullscreenPlayerScreen(
             Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))).padding(horizontal = 10.dp, vertical = 7.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.width(8.dp))
+                    val total = duration
+                    val elapsed = position
+                    val preview = scrubFraction?.let { fraction -> total?.let { (fraction.toDouble() * it).toLong() } }
                     Slider(
-                        value = if (duration > 0L) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f,
+                        value = scrubFraction ?: if (elapsed != null && total != null && total > 0L)
+                            (elapsed.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f) else 0f,
+                        enabled = elapsed != null && total != null && total > 0L,
                         onValueChange = { fraction ->
-                            if (duration > 0L) seekPlaylistTo(player, (fraction * duration).toLong())
+                            // Only seek once on release; while dragging the thumb follows the finger.
+                            scrubFraction = fraction
                             controlsVisible = true
+                        },
+                        onValueChangeFinished = {
+                            val target = scrubFraction?.let { fraction -> total?.let { (fraction.toDouble() * it).toLong() } }
+                            if (target != null && seekPlaylistTo(player, target)) position = target
+                            scrubFraction = null
                         },
                         modifier = Modifier.weight(1f).height(30.dp),
                         colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Color.White.copy(alpha = 0.35f))
                     )
-                    Text("${formatPlayerTime(position)} / ${formatPlayerTime(duration)}", color = Color.White, fontSize = 9.sp,
+                    Text("${(preview ?: elapsed)?.let { formatPlayerTime(it) } ?: "—:—"} / ${total?.let { formatPlayerTime(it) } ?: "—:—"}", color = Color.White, fontSize = 9.sp,
                         modifier = Modifier.padding(start = 6.dp))
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {

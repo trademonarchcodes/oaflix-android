@@ -4,23 +4,63 @@ package com.devlyon.oaflix
 internal object ViewerPlaybackPolicy {
     const val FEATURE = "oaflix-feature"
     const val BRAND = "oaflix-brand-intro"
+    const val CREATOR = "oaflix-creator-intro"
     const val TRAILER = "oaflix-trailer"
 
     data class Cursor(val mediaId: String, val positionMs: Long)
-    data class Start(val index: Int, val positionMs: Long, val resumeFeatureAfterIntroMs: Long = 0L)
+    data class Start(val index: Int, val positionMs: Long)
+    data class Bookmark(val cursor: Cursor, val durationMs: Long, val savedAtMs: Long, val completed: Boolean) {
+        val historyMarker: Long get() = if (completed) 0L else cursor.positionMs.coerceAtLeast(1L)
+    }
+    data class Segment(val mediaId: String, val durationMs: Long?)
+    data class Progress(val positionMs: Long?, val durationMs: Long?)
 
-    fun shouldResumeFromPlayButton(savedFeatureMs: Long): Boolean = savedFeatureMs > 30_000L
+    fun shouldResumeFromPlayButton(savedFeatureMs: Long): Boolean = savedFeatureMs > 0L
 
-    /** The official opening leads every new viewing session, even Resume. Restore
-     * saved progress when the playlist naturally reaches the feature. A live cursor
-     * always wins for retry, rendition, captions or audio changes. */
-    fun startSession(items: List<String>, current: Cursor?, savedFeatureMs: Long, resumeRequested: Boolean): Start {
-        val saved = if (resumeRequested) savedFeatureMs.coerceAtLeast(0L) else 0L
-        val brandIndex = items.indexOf(BRAND)
-        val featureIndex = items.indexOf(FEATURE)
-        if (current == null && brandIndex >= 0 && featureIndex > brandIndex)
-            return Start(brandIndex, 0L, saved)
-        return start(items, current, saved)
+    /** Fresh Play starts at the official opening. Resume starts at the exact saved
+     * item and timestamp, without replaying an opening that was already watched.
+     * Existing server history is feature-relative, so older installations still resume correctly. */
+    fun startSession(items: List<String>, current: Cursor?, savedFeatureMs: Long, resumeRequested: Boolean,
+                     savedCursor: Cursor? = null): Start {
+        if (current != null) {
+            if (isResumeItem(current.mediaId) && current.mediaId != FEATURE && current.mediaId !in items)
+                return Start(items.indexOf(FEATURE).takeIf { it >= 0 } ?: 0, 0L)
+            return start(items, current, if (resumeRequested) savedFeatureMs else 0L)
+        }
+        if (!resumeRequested) return start(items, null, 0L)
+        if (savedCursor != null) {
+            val index = items.indexOf(savedCursor.mediaId)
+            if (index >= 0) return Start(index, savedCursor.positionMs.coerceAtLeast(0L))
+            // A removed intro has no meaningful feature-relative offset.
+            return Start(items.indexOf(FEATURE).takeIf { it >= 0 } ?: 0, 0L)
+        }
+        return start(items, null, savedFeatureMs)
+    }
+
+    fun isResumeItem(mediaId: String?): Boolean = mediaId == BRAND || mediaId == CREATOR || mediaId == FEATURE
+
+    /** Unknown durations never become zero-length segments or reset the displayed clock. */
+    fun progress(segments: List<Segment>, cursor: Cursor?): Progress {
+        val total = if (segments.isNotEmpty() && segments.all { (it.durationMs ?: 0L) > 0L })
+            segments.sumOf { it.durationMs!! } else null
+        val index = segments.indexOfFirst { it.mediaId == cursor?.mediaId }
+        val position = if (cursor == null || index < 0 || segments.take(index).any { (it.durationMs ?: 0L) <= 0L }) null
+        else segments.take(index).sumOf { it.durationMs!! } +
+            cursor.positionMs.coerceIn(0L, segments[index].durationMs?.takeIf { it > 0L } ?: Long.MAX_VALUE)
+        return Progress(position?.let { if (total != null) it.coerceAtMost(total) else it }, total)
+    }
+
+    /** Map a global slider timestamp to a precise playlist item. Never guess at an unknown boundary. */
+    fun target(segments: List<Segment>, globalMs: Long): Start? {
+        val total = progress(segments, null).durationMs ?: return null
+        var remaining = globalMs.coerceIn(0L, total)
+        segments.forEachIndexed { index, segment ->
+            val length = segment.durationMs!!
+            if (remaining < length || index == segments.lastIndex)
+                return Start(index, remaining.coerceAtMost(length))
+            remaining -= length
+        }
+        return null
     }
 
     fun start(items: List<String>, current: Cursor?, savedFeatureMs: Long): Start {

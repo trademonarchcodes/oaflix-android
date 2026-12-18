@@ -139,7 +139,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           OAFLIX_VERSION_NAME: ${{ steps.release_version.outputs.version_name }}
           OAFLIX_VERSION_CODE: ${{ steps.release_version.outputs.version_code }}
-        run: gradle assembleRelease bundleRelease --no-daemon
+        run: gradle testDebugUnitTest assembleRelease bundleRelease --no-daemon
 
       - name: Verify release APK integrity, signature, alignment and package
         run: |

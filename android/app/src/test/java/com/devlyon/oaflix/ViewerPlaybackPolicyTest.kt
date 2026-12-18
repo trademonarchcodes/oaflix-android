@@ -41,17 +41,64 @@ class ViewerPlaybackPolicyTest {
     @Test fun playAndReplayBeginWithBrandEvenWhenOldProgressExists() {
         assertEquals(ViewerPlaybackPolicy.Start(0, 0L), ViewerPlaybackPolicy.startSession(items, null, 45_000L, false))
         assertEquals(ViewerPlaybackPolicy.Start(0, 0L), ViewerPlaybackPolicy.startSession(items, null, 5_000L, false))
-        assertFalse(ViewerPlaybackPolicy.shouldResumeFromPlayButton(30_000L))
-        assertTrue(ViewerPlaybackPolicy.shouldResumeFromPlayButton(30_001L))
+        assertFalse(ViewerPlaybackPolicy.shouldResumeFromPlayButton(0L))
+        assertTrue(ViewerPlaybackPolicy.shouldResumeFromPlayButton(1L))
     }
 
-    @Test fun explicitResumeShowsBrandThenKeepsFeatureProgress() {
-        assertEquals(ViewerPlaybackPolicy.Start(0, 0L, 45_000L), ViewerPlaybackPolicy.startSession(items, null, 45_000L, true))
-        assertEquals(ViewerPlaybackPolicy.Start(0, 0L, 5_000L), ViewerPlaybackPolicy.startSession(items, null, 5_000L, true))
+    @Test fun explicitResumeReturnsToPreciseItemAndNeverReplaysWatchedOpenings() {
+        assertEquals(ViewerPlaybackPolicy.Start(2, 45_123L), ViewerPlaybackPolicy.startSession(items, null, 45_123L, true))
+        assertEquals(ViewerPlaybackPolicy.Start(2, 5_001L), ViewerPlaybackPolicy.startSession(items, null, 5_001L, true))
+        assertEquals(ViewerPlaybackPolicy.Start(0, 2_345L), ViewerPlaybackPolicy.startSession(items, null, 2_345L, true, ViewerPlaybackPolicy.Cursor(intro, 2_345L)))
+        assertEquals(ViewerPlaybackPolicy.Start(1, 3_456L), ViewerPlaybackPolicy.startSession(items, null, 3_456L, true, ViewerPlaybackPolicy.Cursor(creator, 3_456L)))
+        assertEquals(ViewerPlaybackPolicy.Start(2, 0L), ViewerPlaybackPolicy.startSession(items, null, 1L, true, ViewerPlaybackPolicy.Cursor(feature, 0L)))
+        assertEquals(ViewerPlaybackPolicy.Start(1, 0L), ViewerPlaybackPolicy.startSession(items.filterNot { it == creator }, null, 3_456L, true, ViewerPlaybackPolicy.Cursor(creator, 3_456L)))
         assertEquals(ViewerPlaybackPolicy.Start(0, 45_000L), ViewerPlaybackPolicy.startSession(listOf(feature), null, 45_000L, true))
         assertEquals(ViewerPlaybackPolicy.Start(2, 20_000L), ViewerPlaybackPolicy.startSession(items, ViewerPlaybackPolicy.Cursor(feature, 20_000L), 0L, false))
         assertEquals(ViewerPlaybackPolicy.Start(0, 2_000L), ViewerPlaybackPolicy.startSession(items, ViewerPlaybackPolicy.Cursor(intro, 2_000L), 0L, false))
         assertEquals(ViewerPlaybackPolicy.Start(0, 0L), ViewerPlaybackPolicy.startSession(listOf(ViewerPlaybackPolicy.TRAILER), null, 30_000L, false))
+    }
+
+    private val segments = listOf(
+        ViewerPlaybackPolicy.Segment(intro, 8_000L),
+        ViewerPlaybackPolicy.Segment(creator, 5_000L),
+        ViewerPlaybackPolicy.Segment(feature, 83_000L)
+    )
+
+    @Test fun combinedTimelineDoesNotResetBetweenTheThreeVideos() {
+        fun progress(item: String, ms: Long) = ViewerPlaybackPolicy.progress(segments, ViewerPlaybackPolicy.Cursor(item, ms))
+        assertEquals(ViewerPlaybackPolicy.Progress(4_000L, 96_000L), progress(intro, 4_000L))
+        assertEquals(progress(intro, 8_000L), progress(creator, 0L))
+        assertEquals(progress(creator, 5_000L), progress(feature, 0L))
+        assertEquals(ViewerPlaybackPolicy.Progress(55_123L, 96_000L), progress(feature, 42_123L))
+        assertEquals(ViewerPlaybackPolicy.Progress(96_000L, 96_000L), progress(feature, 83_000L))
+    }
+
+    @Test fun combinedSeekFindsExactClipAtEveryBoundary() {
+        assertEquals(ViewerPlaybackPolicy.Start(0, 2_345L), ViewerPlaybackPolicy.target(segments, 2_345L))
+        assertEquals(ViewerPlaybackPolicy.Start(1, 0L), ViewerPlaybackPolicy.target(segments, 8_000L))
+        assertEquals(ViewerPlaybackPolicy.Start(1, 4_999L), ViewerPlaybackPolicy.target(segments, 12_999L))
+        assertEquals(ViewerPlaybackPolicy.Start(2, 0L), ViewerPlaybackPolicy.target(segments, 13_000L))
+        assertEquals(ViewerPlaybackPolicy.Start(2, 42_123L), ViewerPlaybackPolicy.target(segments, 55_123L))
+        assertEquals(ViewerPlaybackPolicy.Start(2, 83_000L), ViewerPlaybackPolicy.target(segments, Long.MAX_VALUE))
+        assertEquals(ViewerPlaybackPolicy.Start(0, 0L), ViewerPlaybackPolicy.target(segments, -500L))
+        for (ms in listOf(0L, 7999L, 8000L, 12999L, 13000L, 55123L, 96000L)) {
+            val target = ViewerPlaybackPolicy.target(segments, ms)!!
+            assertEquals(ms, ViewerPlaybackPolicy.progress(segments, ViewerPlaybackPolicy.Cursor(segments[target.index].mediaId, target.positionMs)).positionMs!!)
+        }
+    }
+
+    @Test fun unknownDurationDoesNotInventASeekOrResetToTheCurrentClip() {
+        val unknownCreator = listOf(segments[0], ViewerPlaybackPolicy.Segment(creator, null), segments[2])
+        assertEquals(ViewerPlaybackPolicy.Progress(4_000L, null), ViewerPlaybackPolicy.progress(unknownCreator, ViewerPlaybackPolicy.Cursor(intro, 4_000L)))
+        assertEquals(ViewerPlaybackPolicy.Progress(null, null), ViewerPlaybackPolicy.progress(unknownCreator, ViewerPlaybackPolicy.Cursor(feature, 5_000L)))
+        assertNull(ViewerPlaybackPolicy.target(unknownCreator, 14_000L))
+        assertEquals(ViewerPlaybackPolicy.Progress(18_000L, 96_000L), ViewerPlaybackPolicy.progress(segments, ViewerPlaybackPolicy.Cursor(feature, 5_000L)))
+    }
+
+    @Test fun exactZeroBookmarkIsNotMistakenForCompletedPlayback() {
+        val cursor = ViewerPlaybackPolicy.Cursor(feature, 0L)
+        assertEquals(1L, ViewerPlaybackPolicy.Bookmark(cursor, 83_000L, 123L, false).historyMarker)
+        assertEquals(0L, ViewerPlaybackPolicy.Bookmark(cursor, 83_000L, 123L, true).historyMarker)
     }
 
     @Test fun retryAndStreamChangePreserveCurrentItemAndPosition() {

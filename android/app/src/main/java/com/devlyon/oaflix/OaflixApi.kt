@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 class OaflixApi(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("oaflix_session", Context.MODE_PRIVATE)
+    private val resumePrefs = context.getSharedPreferences("oaflix_resume_bookmarks", Context.MODE_PRIVATE)
     private val gson = Gson()
     private val client = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS).build()
     private val base = BuildConfig.SUPABASE_URL
@@ -208,6 +209,7 @@ class OaflixApi(context: Context) {
         val token = validAccessToken()
         val body = "{}".toRequestBody("application/json".toMediaType())
         execute(request("/functions/v1/delete-account", token).post(body).build())
+        localResumeUserId()?.let { forgetLocalBookmarks(it) }
         signOut()
     }
 
@@ -342,6 +344,7 @@ class OaflixApi(context: Context) {
         val userId = currentUserId(token)
         execute(request("/rest/v1/movie_views?user_id=eq.$userId&movie_id=eq.$movieId", token).delete().build())
         execute(request("/rest/v1/watch_progress?user_id=eq.$userId&movie_id=eq.$movieId", token).delete().build())
+        forgetLocalBookmarks(userId, movieId)
     }
 
     fun clearMovieViews() {
@@ -349,6 +352,7 @@ class OaflixApi(context: Context) {
         val userId = currentUserId(token)
         execute(request("/rest/v1/movie_views?user_id=eq.$userId", token).delete().build())
         execute(request("/rest/v1/watch_progress?user_id=eq.$userId", token).delete().build())
+        forgetLocalBookmarks(userId)
     }
 
     fun viewedMovieIds(): List<String> {
@@ -385,7 +389,49 @@ class OaflixApi(context: Context) {
         execute(call)
     }
 
-    fun saveWatchProgress(movieId: String, positionMs: Long, durationMs: Long) {
+    // The JWT subject scopes private, on-device storage only. Server requests still
+    // authenticate through validAccessToken/currentUserId and the existing RLS.
+    private fun localResumeUserId(): String? = runCatching {
+        val payload = prefs.getString("access_token", null)?.split('.')?.getOrNull(1) ?: return null
+        val json = String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP), Charsets.UTF_8)
+        org.json.JSONObject(json).optString("sub").takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    private fun localBookmarks(userId: String): Map<String, ViewerPlaybackPolicy.Bookmark> {
+        val prefix = "$userId/"
+        return resumePrefs.all.mapNotNull { (key, value) ->
+            if (!key.startsWith(prefix) || value !is String) return@mapNotNull null
+            val bookmark = runCatching { gson.fromJson(value, ViewerPlaybackPolicy.Bookmark::class.java) }.getOrNull()
+                ?: return@mapNotNull null
+            key.removePrefix(prefix) to bookmark
+        }.toMap()
+    }
+
+    internal fun cachedPlaybackCursor(movieId: String): ViewerPlaybackPolicy.Cursor? {
+        val userId = localResumeUserId() ?: return null
+        return localBookmarks(userId)[movieId]?.takeUnless { it.completed }?.cursor
+    }
+
+    internal fun localWatchPositions(): Map<String, Long> {
+        val userId = localResumeUserId() ?: return emptyMap()
+        return localBookmarks(userId).mapNotNull { (id, bookmark) ->
+            if (bookmark.completed) null else id to bookmark.historyMarker
+        }.toMap()
+    }
+
+    internal fun cachePlaybackBookmark(movieId: String, bookmark: ViewerPlaybackPolicy.Bookmark) {
+        val userId = localResumeUserId() ?: return
+        resumePrefs.edit().putString("$userId/$movieId", gson.toJson(bookmark)).apply()
+    }
+
+    private fun forgetLocalBookmarks(userId: String, movieId: String? = null) {
+        val editor = resumePrefs.edit()
+        if (movieId != null) editor.remove("$userId/$movieId")
+        else resumePrefs.all.keys.filter { it.startsWith("$userId/") }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
+    fun saveWatchProgress(movieId: String, positionMs: Long, durationMs: Long, savedAtMs: Long = System.currentTimeMillis()) {
         if (positionMs < 0 || durationMs < 0) return
         val token = validAccessToken()
         val userId = currentUserId(token)
@@ -396,7 +442,7 @@ class OaflixApi(context: Context) {
         val body = gson.toJson(mapOf(
             "user_id" to userId, "movie_id" to movieId,
             "position_ms" to positionMs, "duration_ms" to durationMs,
-            "updated_at" to java.time.Instant.now().toString()
+            "updated_at" to java.time.Instant.ofEpochMilli(savedAtMs).toString()
         )).toRequestBody("application/json".toMediaType())
         execute(request("/rest/v1/watch_progress?on_conflict=user_id,movie_id", token)
             .post(body).header("Prefer", "resolution=merge-duplicates,return=minimal").build())
@@ -414,14 +460,26 @@ class OaflixApi(context: Context) {
     fun watchProgress(): Map<String, Long> {
         val token = validAccessToken()
         val userId = currentUserId(token)
-        val path = "/rest/v1/watch_progress?select=movie_id,position_ms,duration_ms&user_id=eq.$userId&order=updated_at.desc"
+        val path = "/rest/v1/watch_progress?select=movie_id,position_ms,duration_ms,updated_at&user_id=eq.$userId&order=updated_at.desc"
         val rows: List<Map<String, Any?>> = gson.fromJson(execute(request(path, token).get().build()),
             object : TypeToken<List<Map<String, Any?>>>() {}.type)
-        return rows.mapNotNull { row ->
+        val remote = rows.mapNotNull { row ->
             val id = row["movie_id"]?.toString() ?: return@mapNotNull null
             val position = (row["position_ms"] as? Number)?.toLong() ?: 0L
             val duration = (row["duration_ms"] as? Number)?.toLong() ?: 0L
-            if (ViewerPlaybackPolicy.isFinished(position, duration)) null else id to position
+            val updated = runCatching { java.time.OffsetDateTime.parse(row["updated_at"]?.toString()).toInstant().toEpochMilli() }.getOrDefault(0L)
+            id to ViewerPlaybackPolicy.Bookmark(ViewerPlaybackPolicy.Cursor(ViewerPlaybackPolicy.FEATURE, position), duration, updated,
+                position <= 0L || ViewerPlaybackPolicy.isFinished(position, duration))
+        }.toMap().toMutableMap()
+        // Retain exact on-device bookmarks (including opening clips) when a server
+        // write was delayed or failed. A newer remote feature bookmark wins.
+        localBookmarks(userId).forEach { (id, local) ->
+            val fromServer = remote[id]
+            if (fromServer == null || local.savedAtMs >= fromServer.savedAtMs) remote[id] = local
+            else if (localBookmarks(userId)[id] == local) forgetLocalBookmarks(userId, id)
+        }
+        return remote.mapNotNull { (id, bookmark) ->
+            if (bookmark.completed) null else id to bookmark.historyMarker
         }.toMap()
     }
 
