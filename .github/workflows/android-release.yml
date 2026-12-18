@@ -120,7 +120,13 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           OAFLIX_VERSION_NAME: ${{ steps.release_version.outputs.version_name }}
           OAFLIX_VERSION_CODE: ${{ steps.release_version.outputs.version_code }}
-        run: gradle testDebugUnitTest assembleRelease bundleRelease --no-daemon
+        # Compile the debug tests and the release variant in separate JVMs.
+        # Concurrent Kotlin compilation exhausted the runner's compiler heap.
+        run: |
+          set -euo pipefail
+          free -h
+          gradle testDebugUnitTest --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8'
+          gradle assembleRelease bundleRelease --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8'
 
       - name: Verify release APK integrity, signature, alignment and package
         run: |
