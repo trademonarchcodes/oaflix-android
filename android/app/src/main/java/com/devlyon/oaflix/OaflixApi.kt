@@ -389,7 +389,7 @@ class OaflixApi(context: Context) {
         if (positionMs < 0 || durationMs < 0) return
         val token = validAccessToken()
         val userId = currentUserId(token)
-        if (durationMs > 0 && positionMs >= durationMs - 30_000L) {
+        if (ViewerPlaybackPolicy.isFinished(positionMs, durationMs)) {
             execute(request("/rest/v1/watch_progress?movie_id=eq.$movieId&user_id=eq.$userId", token).delete().build())
             return
         }
@@ -421,7 +421,7 @@ class OaflixApi(context: Context) {
             val id = row["movie_id"]?.toString() ?: return@mapNotNull null
             val position = (row["position_ms"] as? Number)?.toLong() ?: 0L
             val duration = (row["duration_ms"] as? Number)?.toLong() ?: 0L
-            if (duration > 0 && position >= duration - 30_000L) null else id to position
+            if (ViewerPlaybackPolicy.isFinished(position, duration)) null else id to position
         }.toMap()
     }
 
