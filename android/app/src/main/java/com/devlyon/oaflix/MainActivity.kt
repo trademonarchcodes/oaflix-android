@@ -2102,6 +2102,11 @@ private fun HomeScreen(
             item { HomeSectionHeading("Sermons") }
             item { MovieRail(sermonTitles, onMovie) }
         }
+        val courseTitles = movies.filter { it.contentType == "course" && it.isAvailable }
+        if (courseTitles.isNotEmpty()) {
+            item { HomeSectionHeading("Courses") }
+            item { MovieRail(courseTitles, onMovie) }
+        }
         val topTen = (featuredTitles + homepageTitles.filter { it.id !in featuredIds }).distinctBy { it.id }.take(10)
         if (topTen.isNotEmpty()) {
             item { HomeSectionHeading("Top 10 on OAFLIX") }
@@ -2441,7 +2446,7 @@ private fun MovieDetail(
     val typeLabel = when (movie.contentType) {
         "series" -> "Series"; "episode" -> "Episode"; "documentary" -> "Documentary"
         "short_film" -> "Short film"; "short_clip" -> "Short clip"; "movie_part" -> "Movie part"
-        "animation" -> "Animation"; "sermon" -> "Sermon"; else -> "Movie"
+        "animation" -> "Animation"; "sermon" -> "Sermon"; "course" -> "Course"; else -> "Movie"
     }
     val isSeries = movie.contentType == "series"
     val canPlay = MovieDetailPolicy.canPlayFeature(movie, hasOfflineVideo)
