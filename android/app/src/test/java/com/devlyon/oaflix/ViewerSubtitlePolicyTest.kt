@@ -25,6 +25,19 @@ class ViewerSubtitlePolicyTest {
         assertNull(ViewerSubtitlePolicy.choose(emptyList(), "auto", "en", false))
         assertEquals(french, ViewerSubtitlePolicy.choose(tracks, "b.SRT", "en", false))
     }
+    @Test fun dialoguePreservesAuthoredLineBreaksAndStacksSimultaneousSpeakers() {
+        assertEquals("First line\nSecond line\n— Another speaker",
+            ViewerSubtitlePolicy.centeredDialogue(listOf("First line\nSecond line", "— Another speaker")))
+        assertEquals("Ẹ káàárọ̀", ViewerSubtitlePolicy.centeredDialogue(listOf("  Ẹ káàárọ̀  ")))
+    }
+
+    @Test fun emptyCaptionsClearAndControlsReserveExtraBottomSpace() {
+        assertNull(ViewerSubtitlePolicy.centeredDialogue(emptyList()))
+        assertNull(ViewerSubtitlePolicy.centeredDialogue(listOf(" ", "\n")))
+        assertEquals(0.08f, ViewerSubtitlePolicy.bottomPaddingFraction(false), 0.001f)
+        assertEquals(0.25f, ViewerSubtitlePolicy.bottomPaddingFraction(true), 0.001f)
+    }
+
     @Test fun mimeUsesStoragePathRatherThanSignedUrlQuery() {
         assertEquals(MimeTypes.APPLICATION_SUBRIP, ViewerSubtitlePolicy.mimeType("path/English.SRT?token=x"))
         assertEquals(MimeTypes.TEXT_VTT, ViewerSubtitlePolicy.mimeType("path/subtitle.vtt"))

@@ -749,6 +749,11 @@ class MainActivity : ComponentActivity() {
                         .setTrackSelector(selector)
                         .setLoadControl(loadControl)
                         .setUseLazyPreparation(false)
+                        .setAudioAttributes(
+                            androidx.media3.common.AudioAttributes.Builder()
+                                .setAllowedCapturePolicy(androidx.media3.common.C.ALLOW_CAPTURE_BY_NONE)
+                                .build(), false
+                        )
                         .setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT)
                         .build()
                 }
@@ -1068,21 +1073,23 @@ class MainActivity : ComponentActivity() {
             DisposableEffect(isPlayerOpen) {
                 isFullscreenPlaybackActive = isPlayerOpen
                 if (isPlayerOpen) {
+                    // Protect every playback screen, including loading, intros, trailers,
+                    // offline playback, controls and picture-in-picture.
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_SECURE)
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     WindowInsetsControllerCompat(window, window.decorView).apply {
                         hide(WindowInsetsCompat.Type.systemBars())
                         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     }
                 } else {
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_SECURE)
                     WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
                 }
                 onDispose {
                     isFullscreenPlaybackActive = false
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_SECURE)
                     WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
                 }
             }
@@ -2932,8 +2939,8 @@ private fun FullscreenPlayerScreen(
     val isFeatureItem = player?.currentMediaItem?.mediaId == "oaflix-feature"
     val showSkipIntro = isPlayingIntro || (isFeatureItem && introEnd > 0 && player?.currentPosition?.let { it >= introStart && it < introEnd * 1000L } == true)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(factory = { context -> PlayerView(context).apply {
-            this.player = player; useController = false; controllerAutoShow = false
+        AndroidView(factory = { context -> ViewerPlaybackView(context).apply {
+            bindViewerPlayer(player); useController = false; controllerAutoShow = false
             resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
             setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER); setKeepContentOnPlayerReset(true)
             isFocusable = true; isFocusableInTouchMode = true
@@ -2949,16 +2956,14 @@ private fun FullscreenPlayerScreen(
             setOnTouchListener { _, event ->
                 if (latestLocked) true else gestureDetector.onTouchEvent(event)
             }
-        } }, modifier = Modifier.fillMaxSize(), update = { view ->
-            // The player instance is recreated when the episode, intro or stream changes.
-            // Rebind the retained PlayerView or it can keep rendering a released player.
-            if (view.player !== player) view.player = player
+        } }, modifier = Modifier.fillMaxSize(), onReset = null, onRelease = { view ->
+            view.bindViewerPlayer(null)
+        }, update = { view ->
+            // Rebind both video and caption listener when the episode or stream changes.
+            view.bindViewerPlayer(player)
             view.useController = false
             view.hideController()
-            view.subtitleView?.apply {
-                visibility = android.view.View.VISIBLE
-                setBottomPaddingFraction(if (controlsVisible && !locked) 0.22f else 0.08f)
-            }
+            view.updateSubtitleLayout(controlsVisible && !locked)
             view.post { gestureViewWidth = view.width; gestureViewHeight = view.height }
             view.setOnTouchListener { _, event -> if (latestLocked) true else gestureDetector.onTouchEvent(event) }
         })
