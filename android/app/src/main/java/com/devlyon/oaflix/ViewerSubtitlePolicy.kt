@@ -1,0 +1,31 @@
+package com.devlyon.oaflix
+
+import androidx.media3.common.MimeTypes
+import java.util.Locale
+
+internal object ViewerSubtitlePolicy {
+    fun languageCode(language: String): String {
+        val base = language.trim().lowercase(Locale.ROOT).replace('_', '-').substringBefore('-')
+        return when (base) {
+            "english", "eng" -> "en"
+            "french", "fra", "fre" -> "fr"
+            "yoruba", "yor", "yorùbá" -> "yo"
+            "spanish", "spa" -> "es"
+            else -> base.ifBlank { "und" }
+        }
+    }
+
+    fun choose(tracks: List<ViewerSubtitle>, selection: String, locale: String, trailer: Boolean): ViewerSubtitle? {
+        if (trailer || selection == "off") return null
+        val available = tracks.filter { it.path.isNotBlank() }
+        if (selection != "auto") return available.firstOrNull { it.path == selection }
+        val preferred = languageCode(locale)
+        return available.firstOrNull { languageCode(it.language) == preferred }
+            ?: available.firstOrNull { languageCode(it.language) == "en" }
+            ?: available.firstOrNull()
+    }
+
+    fun mimeType(path: String): String =
+        if (path.substringBefore('?').substringBefore('#').endsWith(".srt", ignoreCase = true)) MimeTypes.APPLICATION_SUBRIP
+        else MimeTypes.TEXT_VTT
+}
