@@ -1,5 +1,8 @@
 package com.devlyon.oaflix
 
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.toArgb
 import android.os.Bundle
 import android.content.pm.ActivityInfo
 import android.app.PictureInPictureParams
@@ -3737,19 +3740,36 @@ private fun UpdatesScreen(message: String, state: UpdateState, progress: UpdateD
 
 
 
-// Optional, feature-local guidance. No startup gate or global sequence.
+// Optional feature practice now uses a decor-level spotlight around the actual control.
 @Composable
 private fun GuidedFeature(id: String, title: String, detail: String, instruction: String, token: String?, control: @Composable (Modifier) -> Unit) {
     val context = LocalContext.current
+    val root = androidx.compose.ui.platform.LocalView.current.rootView as? android.view.ViewGroup
     val prefs = remember(context) { context.getSharedPreferences("oaflix_feature_hints_v1", android.content.Context.MODE_PRIVATE) }
     var expanded by remember(id) { mutableStateOf(!prefs.getBoolean(id, false)) }
     var practising by remember(id) { mutableStateOf(false) }
     var done by remember(id) { mutableStateOf(false) }
     var baseline by remember(id) { mutableStateOf<String?>(null) }
+    var target by remember(id) { mutableStateOf<android.graphics.RectF?>(null) }
+    var spotlight by remember(id) { mutableStateOf<FeatureSpotlight?>(null) }
     LaunchedEffect(id) { if (!prefs.getBoolean(id, false)) prefs.edit().putBoolean(id, true).apply() }
-    LaunchedEffect(token, practising) {
-        if (practising && token != null && token != baseline) { practising = false; done = true }
+    DisposableEffect(practising, root, title, instruction) {
+        if (practising && root != null) {
+            val overlay = FeatureSpotlight(root, { target }, title, instruction, Accent.toArgb()) {
+                practising = false
+            }
+            overlay.install()
+            spotlight = overlay
+            onDispose { overlay.remove(); spotlight = null }
+        } else onDispose {}
     }
+    LaunchedEffect(token, practising) {
+        if (practising && token != null && token != baseline) {
+            done = true
+            spotlight?.finishAction()
+        }
+    }
+    LaunchedEffect(spotlight, done) { if (done) spotlight?.finishAction() }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -3758,15 +3778,14 @@ private fun GuidedFeature(id: String, title: String, detail: String, instruction
         if (expanded) {
             Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(detail, color = White, fontSize = 12.sp)
-                if (practising) Text(instruction, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                if (done) Text("Action completed. You can keep exploring.", color = Accent, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!practising) TextButton(onClick = { baseline = token; done = false; practising = true }) { Text("Try it", color = Accent) }
-                    if (practising) TextButton(onClick = { practising = false }) { Text("Stop", color = Accent) }
-                }
+                if (done) Text("Action completed.", color = Accent, fontSize = 12.sp)
+                TextButton(onClick = { baseline = token; done = false; practising = true }, enabled = root != null && target != null) { Text("Try it", color = Accent) }
             }
         }
-        control(if (practising) Modifier.border(2.dp, Accent, RoundedCornerShape(12.dp)) else Modifier)
+        control(Modifier.onGloballyPositioned { coordinates ->
+            val rect = coordinates.boundsInWindow()
+            target = android.graphics.RectF(rect.left, rect.top, rect.right, rect.bottom)
+        })
     }
 }
 
