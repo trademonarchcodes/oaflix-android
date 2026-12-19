@@ -51,6 +51,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -1478,7 +1479,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
                                         )
-                                        "Help" -> HelpSupportScreen()
+                                        "Help" -> HelpSupportScreen { destination -> navigateTo(destination) }
                                         "App Settings" -> AppSettingsScreen { navigateTo("Notification Preferences") }
                                         "App Updates" -> UpdatesScreen(updateMessage, updateState, updateDownloadProgress, {
                                             when (updateState) {
@@ -2316,8 +2317,10 @@ private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String)
             }
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(query, onQuery, modifier = Modifier.fillMaxWidth(), singleLine = true,
-            placeholder = { Text("Search titles, cast, directors or genres") }, shape = RoundedCornerShape(14.dp))
+        GuidedFeature("discover-search", "Search the catalogue", "Find movies and series by title, cast, director or genre.", "Type a search term in the highlighted search box.", query.takeIf { it.isNotBlank() }) { guideModifier ->
+            OutlinedTextField(query, onQuery, modifier = Modifier.fillMaxWidth().then(guideModifier), singleLine = true,
+                placeholder = { Text("Search titles, cast, directors or genres") }, shape = RoundedCornerShape(14.dp))
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
             item { FilterChip(selected = genre == null, onClick = { onGenre(null) }, label = { Text("All") }) }
             items(genres) { item ->
@@ -2408,17 +2411,19 @@ private fun MovieDetail(
                     Text(if (releaseLabel != null) "COMING SOON  ·  $releaseLabel" else "COMING SOON",
                         color = Color(0xFFFFC857), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
+                GuidedFeature("detail-my-list", "Save a title", "My List lets you return to titles you want to watch. Tap again to remove a saved title.", "Tap the highlighted My List button to change its saved status, if you wish.", isLiked.toString()) { guideModifier ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (canPlay) Button(onClick = onPlay, modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Color.Black)) {
                         Text(if (ViewerPlaybackPolicy.shouldResumeFromPlayButton(resumePosition)) "▶  RESUME" else "▶  PLAY", fontWeight = FontWeight.Black)
                     }
-                    OutlinedButton(onClick = onToggleLike, modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                    OutlinedButton(onClick = onToggleLike, modifier = Modifier.weight(1f).heightIn(min = 46.dp).then(guideModifier),
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = White)) {
                         Text(if (isLiked) "♥  MY LIST" else "＋  MY LIST")
                     }
+                }
                 }
                 if (canDownload || downloadEntries[movie.id] != null || movie.id in startingDownloads) {
                     DetailDownloadButton(movie, downloadEntries[movie.id], movie.id in startingDownloads) { onDownload(movie) }
@@ -3506,7 +3511,7 @@ private fun CreatorApplicationScreen(
 }
 
 @Composable
-private fun HelpSupportScreen() {
+private fun HelpSupportScreen(onOpenFeature: (String) -> Unit) {
     val context = LocalContext.current
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 18.dp),
@@ -3522,6 +3527,15 @@ private fun HelpSupportScreen() {
                 Text("Need a hand with your account, playback or downloads? Reach our support team using any channel below.",
                     color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp))
             }
+        }
+        item {
+            GuidanceTopics(listOf(
+                Triple("Discover", "Search by title, cast, director or genre. Open Discover and tap the local help link by the search box to practise.", "Discover"),
+                Triple("My List", "Open any title and tap My List to save or remove it from your collection.", "My List"),
+                Triple("Playback & downloads", "Play or resume released titles. Use Download when available; manage saved copies in Downloads.", "Downloads"),
+                Triple("Watch history", "Continue where you left off and manage your viewing activity.", "History"),
+                Triple("Notifications", "Set reminders on upcoming releases and manage your Android notification preferences.", "Notification Preferences")
+            ), onOpenFeature)
         }
         item { Text("GET IN TOUCH", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp)) }
         item {
@@ -3721,3 +3735,52 @@ private fun UpdatesScreen(message: String, state: UpdateState, progress: UpdateD
     }
 }
 
+
+
+// Optional, feature-local guidance. No startup gate or global sequence.
+@Composable
+private fun GuidedFeature(id: String, title: String, detail: String, instruction: String, token: String?, control: @Composable (Modifier) -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("oaflix_feature_hints_v1", android.content.Context.MODE_PRIVATE) }
+    var expanded by remember(id) { mutableStateOf(!prefs.getBoolean(id, false)) }
+    var practising by remember(id) { mutableStateOf(false) }
+    var done by remember(id) { mutableStateOf(false) }
+    var baseline by remember(id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(id) { if (!prefs.getBoolean(id, false)) prefs.edit().putBoolean(id, true).apply() }
+    LaunchedEffect(token, practising) {
+        if (practising && token != null && token != baseline) { practising = false; done = true }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { expanded = !expanded; if (!expanded) practising = false }) { Text(if (expanded) "Hide help" else "Help", color = Accent, fontSize = 12.sp) }
+        }
+        if (expanded) {
+            Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(detail, color = White, fontSize = 12.sp)
+                if (practising) Text(instruction, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (done) Text("Action completed. You can keep exploring.", color = Accent, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!practising) TextButton(onClick = { baseline = token; done = false; practising = true }) { Text("Try it", color = Accent) }
+                    if (practising) TextButton(onClick = { practising = false }) { Text("Stop", color = Accent) }
+                }
+            }
+        }
+        control(if (practising) Modifier.border(2.dp, Accent, RoundedCornerShape(12.dp)) else Modifier)
+    }
+}
+
+@Composable
+private fun GuidanceTopics(topics: List<Triple<String, String, String>>, open: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Help Centre", color = White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text("Find feature explanations and open the feature when you need it.", color = Muted, fontSize = 12.sp)
+        OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) { Text(if (expanded) "Hide help topics" else "Browse help topics") }
+        if (expanded) topics.forEach { (title, detail, destination) ->
+            Text(title, color = Accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(detail, color = White, fontSize = 12.sp)
+            TextButton(onClick = { open(destination) }) { Text("Open feature", color = Accent) }
+        }
+    }
+}
