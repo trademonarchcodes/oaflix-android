@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Help
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Logout
@@ -3245,6 +3246,16 @@ private fun ProfileScreen(email: String, displayName: String, avatarUrl: String,
         item { ProfileAction("Account & Security", "Manage your OAFLIX account", "◉", onAccount) }
         item { ProfileAction("Watch History", "Find titles you've recently opened", "◷", onHistory) }
         item { ProfileAction("Help & Support", "Email, WhatsApp and X support", "?", onHelp) }
+        item {
+            ProfileAction("Privacy Policy", "How OAFLIX handles your data", "◉") {
+                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://oaflix.pages.dev/privacy.html"))
+                try {
+                    context.startActivity(intent)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    android.widget.Toast.makeText(context, "Open oaflix.pages.dev/privacy.html in your browser.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         item { ProfileAction("Send Feedback", "Share suggestions or report a problem", "✉", onFeedback) }
         item { ProfileAction("Become a Creator", "Apply to publish your films on OAFLIX", "✦", onCreatorApplication) }
         item { ProfileAction("App Updates", "Check for the latest OAFLIX version", "↑", onAppUpdates) }
@@ -3307,6 +3318,7 @@ private fun ProfileAction(title: String, description: String, mark: String, onCl
             "Account & Security" -> Icons.Filled.Person
             "Watch History" -> Icons.Filled.History
             "Help & Support", "Send Feedback" -> Icons.Filled.Help
+            "Privacy Policy" -> Icons.Filled.PrivacyTip
             "Become a Creator" -> Icons.Filled.Person
             "App Updates" -> Icons.Filled.SystemUpdate
             else -> Icons.Filled.Logout
