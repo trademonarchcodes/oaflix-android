@@ -18,16 +18,26 @@ class OaflixApi(context: Context) {
     private val client = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS).build()
     private val base = BuildConfig.SUPABASE_URL
     private val key = BuildConfig.SUPABASE_KEY
+    // Multiple API instances share the same persisted session and refresh token.
+    private companion object { val sessionLock = Any() }
     fun hasSession() = !prefs.getString("access_token", null).isNullOrBlank()
 
     private fun request(path: String, token: String? = null): Request.Builder =
-        Request.Builder().url("${base}${path}").header("apikey", key)
-            .header("Authorization", "Bearer ${token ?: key}")
+        Request.Builder().url("${base}${path}").header("apikey", key).apply {
+            AuthPolicy.authorization(token)?.let { header("Authorization", it) }
+        }
 
     private fun execute(request: Request): String {
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
+                if (request.url.encodedPath.startsWith("/auth/v1/")) {
+                    val code = runCatching {
+                        val data = gson.fromJson(body, Map::class.java)
+                        (data["error_code"] as? String) ?: (data["code"] as? String)
+                    }.getOrNull()
+                    throw AuthRequestException(response.code, code, AuthPolicy.message(response.code, code))
+                }
                 val message = try {
                     val data = gson.fromJson(body, Map::class.java)
                     data["msg"]?.toString() ?: data["message"]?.toString()
@@ -40,16 +50,20 @@ class OaflixApi(context: Context) {
     }
 
     private fun saveSession(data: Map<*, *>) {
-        val token = data["access_token"]?.toString() ?: throw IOException("No session returned.")
+        val token = (data["access_token"] as? String)?.takeIf { it.isNotBlank() } ?: throw IOException("Invalid OAFLIX session response. Please retry.")
+        val refresh = (data["refresh_token"] as? String)?.takeIf { it.isNotBlank() } ?: throw IOException("Invalid OAFLIX session response. Please retry.")
         val expiresIn = (data["expires_in"] as? Number)?.toLong() ?: 3600L
-        prefs.edit().putString("access_token", token)
-            .putString("refresh_token", data["refresh_token"]?.toString())
-            .putLong("expires_at", System.currentTimeMillis() / 1000 + expiresIn)
-            .apply()
+        val expiresAt = (data["expires_at"] as? Number)?.toLong() ?: (System.currentTimeMillis() / 1000 + expiresIn)
+        if (!prefs.edit().putString("access_token", token)
+            .putString("refresh_token", refresh)
+            .putLong("expires_at", expiresAt)
+            .commit()) {
+            throw IOException("Could not save your OAFLIX session. Please retry.")
+        }
     }
 
-    fun signIn(email: String, password: String) {
-        val body = gson.toJson(mapOf("email" to email, "password" to password))
+    fun signIn(email: String, password: String) = synchronized(sessionLock) {
+        val body = gson.toJson(mapOf("email" to email.trim(), "password" to password))
             .toRequestBody("application/json".toMediaType())
         val json = execute(request("/auth/v1/token?grant_type=password").post(body).build())
         saveSession(gson.fromJson(json, Map::class.java))
@@ -61,16 +75,16 @@ class OaflixApi(context: Context) {
         execute(request("/auth/v1/recover?redirect_to=$redirect").post(body).build())
     }
 
-    fun signUp(email: String, password: String): String {
+    fun signUp(email: String, password: String): String = synchronized(sessionLock) {
         val body = gson.toJson(mapOf("email" to email, "password" to password))
             .toRequestBody("application/json".toMediaType())
         val json = execute(request("/auth/v1/signup").post(body).build())
         val data = gson.fromJson(json, Map::class.java)
         if (data["access_token"] != null) {
             saveSession(data)
-            return "Your account is ready. Welcome to OAFLIX!"
+            return@synchronized "Your account is ready. Welcome to OAFLIX!"
         }
-        return "Account created. Check your email to confirm your address, then sign in."
+        "Account created. Check your email to confirm your address, then sign in."
     }
 
     private fun refreshSession() {
@@ -79,9 +93,12 @@ class OaflixApi(context: Context) {
         try {
             val json = execute(request("/auth/v1/token?grant_type=refresh_token").post(body).build())
             saveSession(gson.fromJson(json, Map::class.java))
-        } catch (e: Exception) {
-            signOut()
-            throw IOException("Your session expired. Please sign in again.")
+        } catch (e: AuthRequestException) {
+            if (AuthPolicy.isRejectedRefresh(e.status, e.code)) {
+                prefs.edit().remove("access_token").remove("refresh_token").remove("expires_at").commit()
+                throw IOException("Your session expired. Please sign in again.")
+            }
+            throw e
         }
     }
 
@@ -280,16 +297,17 @@ class OaflixApi(context: Context) {
         prefs.edit().remove("fcm_token").apply()
     }
 
-    fun signOut() {
+    fun signOut(): Unit = synchronized(sessionLock) {
         unregisterPushToken()
         prefs.edit().clear().apply()
         runCatching { com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken() }
+        Unit
     }
 
-    private fun validAccessToken(): String {
+    private fun validAccessToken(): String = synchronized(sessionLock) {
         val expiresAt = prefs.getLong("expires_at", 0L)
         if (expiresAt > 0 && expiresAt <= System.currentTimeMillis() / 1000 + 60) refreshSession()
-        return prefs.getString("access_token", null) ?: throw IOException("Please sign in again.")
+        prefs.getString("access_token", null) ?: throw IOException("Please sign in again.")
     }
 
     private fun currentUserId(token: String): String {

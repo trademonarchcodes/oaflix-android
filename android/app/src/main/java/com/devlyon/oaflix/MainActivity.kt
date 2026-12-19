@@ -1735,7 +1735,7 @@ private fun AuthScreen(
             if (error.isNotBlank()) Text(error, color = Color(0xFFFF8296), modifier = Modifier.padding(top = 12.dp))
             if (notice.isNotBlank()) Text(notice, color = Color(0xFF8BE0B2), modifier = Modifier.padding(top = 12.dp))
             Spacer(Modifier.height(18.dp))
-            Button(onClick = onSubmit, enabled = !busy && email.isNotBlank() && password.length >= if (creatingAccount) 8 else 6, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Button(onClick = onSubmit, enabled = !busy && email.isNotBlank() && (if (creatingAccount) password.length >= 8 else password.isNotEmpty()), modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                 Text(if (busy) "PLEASE WAIT…" else if (creatingAccount) "CREATE FREE ACCOUNT" else "SIGN IN", fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             }
             if (!creatingAccount) TextButton(onClick = onForgotPassword, enabled = !busy, modifier = Modifier.align(Alignment.End)) { Text("Forgot password?", color = Muted) }
