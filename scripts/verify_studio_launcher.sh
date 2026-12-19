@@ -29,6 +29,6 @@ res = Path("android/app/src/main/res")
 assert not list(res.glob("mipmap-*/ic_launcher_package.*")), "Distinct package icon must not return"
 assert not list(res.glob("mipmap-*/ic_launcher.png")), "Renderer must not overwrite Studio launcher selection"
 PY
-test -s "$RES/drawable/oaflix_logo.png"
+check_asset 24328bcd76fbb1bb471e86c8c6d99317a0a4e13a "$RES/drawable/oaflix_logo.png"
 test -s "$RES/drawable-nodpi/ic_stat_oaflix.png"
 echo "Viewer manifest and four launcher assets match the original Studio icon."

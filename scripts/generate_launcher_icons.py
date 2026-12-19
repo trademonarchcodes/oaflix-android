@@ -2,6 +2,7 @@
 """Generate existing in-app and notification artwork without touching the shared Studio launcher."""
 from pathlib import Path
 from io import BytesIO
+from hashlib import sha256
 from PIL import Image
 import cairosvg
 
@@ -20,9 +21,10 @@ def render(size: int) -> Image.Image:
     return Image.open(BytesIO(png)).convert("RGBA")
 
 def main() -> None:
-    # Keep the existing artwork preview resource in sync too.
-    (RES / "drawable").mkdir(parents=True, exist_ok=True)
-    render(512).save(RES / "drawable/oaflix_logo.png", optimize=True)
+    # The approved glossy in-app logo is not launcher artwork. Never redraw or overwrite it.
+    brand = RES / "drawable/oaflix_logo.png"
+    if sha256(brand.read_bytes()).hexdigest() != "9eddaf8e1e2a20a2be3c2252a52756083b2cdc6280e2e5134bd652089069fb50":
+        raise RuntimeError("OAFLIX approved in-app logo mismatch")
 
     # Status-bar notification icons must be monochrome; derive the glyph from
     # the same Studio mark while keeping the Android-required transparent field.
