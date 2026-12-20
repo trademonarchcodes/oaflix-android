@@ -16,7 +16,7 @@ internal class WalkthroughSession(context: Context, account: String, role: Strin
         preferences.edit().putStringSet("$key:completed", state.completedIds()).putStringSet("$key:skipped", state.skippedIds()).apply()
     }
     val current: String? get() = progress.current()?.id
-    val number: Int get() = ids.indexOf(current).let { if (it < 0) total else it + 1 }
+    val number: Int get() = current?.let { ids.indexOf(it) + 1 } ?: total
     val complete: Boolean get() = progress.canContinue()
     fun has(action: String): Boolean = progress.hasEvidence(action)
     fun record(step: String, action: String) { if (!progress.hasEvidence(action) && progress.record(step, action)) changed() }
