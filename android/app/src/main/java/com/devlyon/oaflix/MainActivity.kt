@@ -281,20 +281,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             var email by remember { mutableStateOf("") }
             var accountEmail by remember { mutableStateOf("") }
-            var guideAccountId by remember { mutableStateOf("") }
+            var guideAccountId by remember { mutableStateOf(api.localOnboardingAccountId().orEmpty()) }
+            var restoredFirstRunSession by remember { mutableStateOf(api.hasSession()) }
             var profileName by remember { mutableStateOf("") }
             var profileAvatar by remember { mutableStateOf("") }
             var accountCreatedAt by remember { mutableStateOf("") }
             var viewedDates by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
             var password by remember { mutableStateOf("") }
             var signedIn by remember { mutableStateOf(api.hasSession()) }
-            val releaseNotificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
             LaunchedEffect(signedIn) {
-                if (signedIn && Build.VERSION.SDK_INT >= 33 &&
-                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    delay(900)
-                    releaseNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
                 if (signedIn) {
                     com.google.firebase.messaging.FirebaseMessaging.getInstance().token.addOnSuccessListener { fcmToken ->
                         lifecycleScope.launch(Dispatchers.IO) { runCatching { api.registerPushToken(fcmToken) } }
@@ -382,11 +377,27 @@ class MainActivity : ComponentActivity() {
                     WalkthroughSession(this@MainActivity, guideAccountId, "viewer", viewerWalkthroughSteps, true) { walkthroughRevision++ }
                 else null
             }
-            val walkthroughUi = walkthrough?.let { WalkthroughUi(it, walkthroughRevision, false) }
+            var firstRunRevision by remember { mutableIntStateOf(0) }
+            val firstRun = remember(signedIn, guideAccountId) {
+                if (signedIn && guideAccountId.isNotBlank()) FirstRunOnboarding(
+                    this@MainActivity, guideAccountId, "viewer",
+                    FirstRunOnboarding.isExistingRestoredInstall(this@MainActivity, restoredFirstRunSession)
+                ) { firstRunRevision++ } else null
+            }
+            val firstRunStage = firstRunRevision.let { firstRun?.stage }
+            val firstRunBlocksApp = firstRunRevision.let { firstRun?.blocksApp == true }
+            val rawWalkthroughStep = walkthroughRevision.let { walkthrough?.current }
+            DisposableEffect(firstRun) { onDispose { firstRun?.dismiss() } }
+            LaunchedEffect(firstRun, firstRunRevision, rawWalkthroughStep, showLaunchIntro, showLoginReveal) {
+                if (!showLaunchIntro && !showLoginReveal) firstRun?.synchronize(rawWalkthroughStep != null, true)
+            }
+            var previousFirstRunStage by remember(firstRun) { mutableStateOf(firstRunStage) }
+            val walkthroughUi = walkthrough?.takeUnless { firstRunBlocksApp }?.let { WalkthroughUi(it, walkthroughRevision, false) }
             SideEffect {viewerWalkthroughUi=walkthroughUi}
-            val walkthroughStep = walkthrough?.current
+            val walkthroughStep = if (firstRunBlocksApp) null else rawWalkthroughStep
             val downloadsOpened = walkthrough?.has("downloads-opened") == true
-            LaunchedEffect(pendingPushMovieId, movies) {
+            LaunchedEffect(pendingPushMovieId, movies, firstRunStage) {
+                if (firstRunStage != null && firstRunStage != 6) return@LaunchedEffect
                 val pushMovieId = pendingPushMovieId
                 if (!pushMovieId.isNullOrBlank() && movies.isNotEmpty()) {
                     movies.firstOrNull { it.id == pushMovieId }?.let { movie ->
@@ -972,6 +983,13 @@ class MainActivity : ComponentActivity() {
                 isPlayerOpen = false
                 isPlayerLocked = false
             }
+            LaunchedEffect(firstRunStage) {
+                if (previousFirstRunStage == 5 && firstRunStage == 6) {
+                    if (isPlayerOpen) closePlayerAndSave()
+                    selected = null; selectedTab = "Home"; screenBackStack.clear()
+                }
+                previousFirstRunStage = firstRunStage
+            }
             LaunchedEffect(walkthroughStep, downloadsOpened) {
                 when (walkthroughStep) {
                     "viewer.home-navigation", "viewer.featured", "viewer.continue-watching" -> {
@@ -1158,7 +1176,11 @@ class MainActivity : ComponentActivity() {
                                             if (creatingAccount) api.signUp(email.trim(), password)
                                             else { api.signIn(email.trim(), password); "Welcome back to OAFLIX!" }
                                         }
-                                        if (api.hasSession()) { showLoginReveal = true; signedIn = true } else notice = result
+                                        if (api.hasSession()) {
+                                            restoredFirstRunSession = false
+                                            guideAccountId = api.localOnboardingAccountId().orEmpty()
+                                            showLoginReveal = true; signedIn = true
+                                        } else notice = result
                                     } catch (e: Exception) {
                                         error = e.message ?: "Authentication failed."
                                     }
@@ -1183,6 +1205,8 @@ class MainActivity : ComponentActivity() {
                         )
                     } else if (showLoginReveal) {
                         LoginRevealScreen()
+                    } else if (firstRunBlocksApp) {
+                        Box(Modifier.fillMaxSize().background(Color.Black))
                     } else if (selected != null && isPlayerOpen) {
                         val currentMovie = selected!!
                         FullscreenPlayerScreen(
