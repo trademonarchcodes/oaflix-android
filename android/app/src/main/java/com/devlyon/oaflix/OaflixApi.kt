@@ -409,6 +409,8 @@ class OaflixApi(context: Context) {
 
     // The JWT subject scopes private, on-device storage only. Server requests still
     // authenticate through validAccessToken/currentUserId and the existing RLS.
+    internal fun localOnboardingAccountId(): String? = localResumeUserId()
+
     private fun localResumeUserId(): String? = runCatching {
         val payload = prefs.getString("access_token", null)?.split('.')?.getOrNull(1) ?: return null
         val json = String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP), Charsets.UTF_8)
