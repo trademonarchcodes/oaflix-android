@@ -165,6 +165,11 @@ private val viewerTabs = listOf("Home", "Shorts", "Discover", "My List", "Downlo
 private val tabMarks = mapOf("Home" to "⌂", "Discover" to "⌕", "My List" to "♡", "Downloads" to "↓", "Profile" to "◉")
 
 class MainActivity : ComponentActivity() {
+    internal var viewerWalkthroughUi by mutableStateOf<WalkthroughUi?>(null)
+        private set
+    private fun recordViewerGuide(step:String,event:String) {
+        viewerWalkthroughUi?.session?.record(step,event)
+    }
     private var isFullscreenPlaybackActive = false
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
@@ -378,6 +383,7 @@ class MainActivity : ComponentActivity() {
                 else null
             }
             val walkthroughUi = walkthrough?.let { WalkthroughUi(it, walkthroughRevision, false) }
+            SideEffect {viewerWalkthroughUi=walkthroughUi}
             val walkthroughStep = walkthrough?.current
             val downloadsOpened = walkthrough?.has("downloads-opened") == true
             LaunchedEffect(pendingPushMovieId, movies) {
@@ -1134,7 +1140,6 @@ class MainActivity : ComponentActivity() {
                 primary = Accent, secondary = Cyan,
                 onBackground = White, onSurface = White
             )) {
-                CompositionLocalProvider(LocalWalkthrough provides walkthroughUi) {
                 Surface(Modifier.fillMaxSize(), color = Ink) {
                     if (showLaunchIntro) {
                         LoginRevealScreen()
@@ -1309,7 +1314,7 @@ class MainActivity : ComponentActivity() {
                                     screenBackStack.clear()
                                     if (it == "Discover") discoverGenre = null
                                     selectedTab = it
-                                    if (it != "Home") walkthrough?.record("viewer.home-navigation","section-opened")
+                                    if (it != "Home") recordViewerGuide("viewer.home-navigation","section-opened")
                                 }
                                 Column(Modifier.weight(1f).fillMaxHeight()) {
                                     AppHeader(
@@ -1341,7 +1346,7 @@ class MainActivity : ComponentActivity() {
                                                     try {
                                                         withContext(Dispatchers.IO) { api.setMovieReminder(movie.id, next) }
                                                         reminderIds = if (next) reminderIds + movie.id else reminderIds - movie.id
-                                                        if (next) walkthrough?.record("viewer.downloads-reminders","reminder-saved")
+                                                        if (next) recordViewerGuide("viewer.downloads-reminders","reminder-saved")
                                                         featureMessage = if (next) "Release reminder saved." else "Release reminder cancelled."
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not update your reminder." }
                                                 }
@@ -1578,7 +1583,7 @@ class MainActivity : ComponentActivity() {
                                                 try {
                                                     withContext(Dispatchers.IO) { api.setMovieReminder(movie.id, next) }
                                                     reminderIds = if (next) reminderIds + movie.id else reminderIds - movie.id
-                                                        if (next) walkthrough?.record("viewer.downloads-reminders","reminder-saved")
+                                                        if (next) recordViewerGuide("viewer.downloads-reminders","reminder-saved")
                                                     featureMessage = if (next) "Release reminder saved." else "Release reminder cancelled."
                                                 } catch (e: Exception) { featureMessage = e.message ?: "Could not update your reminder." }
                                             }
@@ -1590,7 +1595,7 @@ class MainActivity : ComponentActivity() {
                                             screenBackStack.clear()
                                             if (it == "Discover") discoverGenre = null
                                             selectedTab = it
-                                            if (it != "Home") walkthrough?.record("viewer.home-navigation","section-opened")
+                                            if (it != "Home") recordViewerGuide("viewer.home-navigation","section-opened")
                                         }
                                     }
                                 }
@@ -1598,7 +1603,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                } // account-scoped walkthrough context
                 if (showSignOutDialog) {
                     AlertDialog(
                         onDismissRequest = { showSignOutDialog = false },
@@ -1692,7 +1696,7 @@ private fun AuthScreen(
 
 @Composable
 private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: () -> Unit, unreadNotifications: Int = 0, refreshing: Boolean = false, onRefresh: () -> Unit = {}, onBack: (() -> Unit)? = null) {
-    val guide = LocalWalkthrough.current
+    val guide = currentViewerWalkthrough()
     Row(
         Modifier.fillMaxWidth().background(Ink).padding(start = 18.dp, end = 18.dp, top = 13.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1728,7 +1732,7 @@ private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: (
 
 @Composable
 private fun FloatingViewerNavigation(selected: String, avatarUrl: String, onSelect: (String) -> Unit) {
-    val guide = LocalWalkthrough.current
+    val guide = currentViewerWalkthrough()
     Row(
         Modifier.fillMaxWidth().background(Ink).padding(start = 15.dp, end = 15.dp, top = 5.dp, bottom = 10.dp)
             .clip(RoundedCornerShape(42.dp)).background(Color(0xFF292929)).padding(horizontal = 5.dp, vertical = 5.dp),
@@ -1771,7 +1775,7 @@ private fun FloatingViewerNavigation(selected: String, avatarUrl: String, onSele
 
 @Composable
 private fun Sidebar(selected: String, avatarUrl: String, onSelect: (String) -> Unit) {
-    val guide = LocalWalkthrough.current
+    val guide = currentViewerWalkthrough()
     Column(Modifier.width(224.dp).fillMaxHeight().background(Panel).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 14.dp)) {
             Text("O", color = Accent, fontSize = 36.sp, fontWeight = FontWeight.Black)
@@ -1829,7 +1833,7 @@ private fun HomeScreen(
     val allHomepageTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.isAvailable }
     val availableGenres = ViewerGenres.unique(allHomepageTitles.flatMap { it.genres }).sortedBy { ViewerGenres.key(it) }
     val homepageTitles = allHomepageTitles
-    val guide = LocalWalkthrough.current
+    val guide = currentViewerWalkthrough()
     val guideListState = androidx.compose.foundation.lazy.rememberLazyListState()
     // Catalogue API filters out anything not published and admin-approved.
     val featuredTitles = movies.filter { (it.contentType == "movie" || it.contentType == "series") && it.featured }
@@ -2103,7 +2107,7 @@ private fun ComingSoonRail(
     titles: List<Movie>, reminderIds: Set<String>,
     onToggleReminder: (Movie) -> Unit, onMovie: (Movie) -> Unit
 ) {
-    val guide = LocalWalkthrough.current
+    val guide = currentViewerWalkthrough()
     LazyRow(
         contentPadding = PaddingValues(horizontal = 17.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -2365,7 +2369,7 @@ private fun LoginRevealScreen() {
 
 @Composable
 private fun DiscoverScreen(movies: List<Movie>, query: String, onQuery: (String) -> Unit, genre: String?, onGenre: (String?) -> Unit, onMovie: (Movie) -> Unit, onRefresh: () -> Unit, refreshing: Boolean) {
-    val guide = LocalWalkthrough.current
+    val guide = currentViewerWalkthrough()
     val genres = ViewerGenres.unique(movies.flatMap { it.genres }).sortedBy { ViewerGenres.key(it) }
     val filtered = ViewerGenres.filter(movies, genre).filter { movie ->
         (query.isBlank() || movie.title.contains(query, true) ||
@@ -2468,7 +2472,7 @@ private fun MovieDetail(
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Text(movie.title, color = White, fontSize = 25.sp, lineHeight = 30.sp,
-                    fontWeight = FontWeight.Black, modifier = Modifier.walkthroughSpotlight("viewer.featured","Featured title","You opened the featured title.",Accent.toArgb(),LocalWalkthrough.current?.session?.complete==true).walkthroughSpotlight("viewer.details","Title details","The title details are loaded.",Accent.toArgb(),LocalWalkthrough.current?.session?.complete==true))
+                    fontWeight = FontWeight.Black, modifier = Modifier.walkthroughSpotlight("viewer.featured","Featured title","You opened the featured title.",Accent.toArgb(),currentViewerWalkthrough()?.session?.complete==true).walkthroughSpotlight("viewer.details","Title details","The title details are loaded.",Accent.toArgb(),currentViewerWalkthrough()?.session?.complete==true))
                 Text(metadata.joinToString("  •  "), color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
                 if (movie.genres.isNotEmpty()) Text(movie.genres.joinToString("  •  "), color = Muted,
                     fontSize = 12.sp, lineHeight = 18.sp)
@@ -2782,7 +2786,7 @@ private fun FullscreenPlayerScreen(
     brightness: Float, onBrightness: (Float) -> Unit, volume: Float, onVolume: (Float) -> Unit,
     onBack: () -> Unit, onNext: () -> Unit, isPlayingIntro: Boolean, onSkipIntro: (Int) -> Unit
 ) {
-    val guide = LocalWalkthrough.current
+    val guide = currentViewerWalkthrough()
     var guideSeeking by remember(player) { mutableStateOf(false) }
     var qualityOpen by remember { mutableStateOf(false) }
     var subtitlesOpen by remember { mutableStateOf(false) }
@@ -3600,7 +3604,7 @@ private fun CreatorApplicationScreen(
 @Composable
 private fun HelpSupportScreen(onOpenFeature: (String) -> Unit) {
     val context = LocalContext.current
-    val guide = LocalWalkthrough.current
+    val guide = currentViewerWalkthrough()
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 18.dp),
         contentPadding = PaddingValues(top = 18.dp, bottom = 32.dp),
@@ -3829,6 +3833,7 @@ private fun UpdatesScreen(message: String, state: UpdateState, progress: UpdateD
 // Optional feature practice now uses a decor-level spotlight around the actual control.
 @Composable
 private fun GuidedFeature(id: String, title: String, detail: String, instruction: String, token: String?, control: @Composable (Modifier) -> Unit) {
+    if(currentViewerWalkthrough()?.session?.current!=null){control(Modifier);return}
     val context = LocalContext.current
     val root = androidx.compose.ui.platform.LocalView.current.rootView as? android.view.ViewGroup
     val prefs = remember(context) { context.getSharedPreferences("oaflix_feature_hints_v1", android.content.Context.MODE_PRIVATE) }

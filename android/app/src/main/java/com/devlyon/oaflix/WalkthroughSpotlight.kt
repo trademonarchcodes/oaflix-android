@@ -9,13 +9,22 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 
 internal data class WalkthroughUi(val session: WalkthroughSession, val revision: Int, val mandatory: Boolean)
-internal val LocalWalkthrough = compositionLocalOf<WalkthroughUi?> { null }
+@Composable
+internal fun currentViewerWalkthrough():WalkthroughUi? {
+    var target:android.content.Context=androidx.compose.ui.platform.LocalContext.current
+    while(target is android.content.ContextWrapper && target !is MainActivity){
+        val base=target.baseContext
+        if(base===target)break
+        target=base
+    }
+    return (target as? MainActivity)?.viewerWalkthroughUi
+}
 
 /** Attach to the real actionable native control. No fake click or completion. */
 @Composable
 internal fun Modifier.walkthroughSpotlight(step: String, title: String, instruction: String,
     accent: Int, visible: Boolean = true): Modifier {
-    val guide = LocalWalkthrough.current
+    val guide = currentViewerWalkthrough()
     val active = visible && guide?.session?.current == step
     if (!active) return this
     val root = LocalView.current.rootView as? ViewGroup
