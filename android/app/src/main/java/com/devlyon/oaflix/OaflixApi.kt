@@ -688,7 +688,7 @@ class OaflixApi(context: Context) {
         val token = validAccessToken()
         // Keep the catalogue query flat and resolve parent series explicitly.
         // This avoids a fragile self-embedded movies relationship in PostgREST.
-        val path = "/rest/v1/movies?select=id,title,synopsis,content_warnings,poster_url,poster_path,backdrop_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,is_published,moderation_status,trailer_path,playback_sources,subtitle_tracks,audio_tracks,intro_start_seconds,intro_end_seconds,intro_id,content_type,parent_content_id,season_number,episode_number,part_number,episode_title&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
+        val path = "/rest/v1/movies?select=id,title,synopsis,content_warnings,poster_url,poster_path,backdrop_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,is_published,moderation_status,trailer_path,playback_sources,subtitle_tracks,audio_tracks,intro_start_seconds,intro_end_seconds,intro_id,recap_start_seconds,recap_end_seconds,recap_id,content_type,parent_content_id,season_number,episode_number,part_number,episode_title&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
         val json = execute(request(path, token).get().build())
         val type = object : TypeToken<List<Map<String, Any?>>>() {}.type
         val publishedRows: List<Map<String, Any?>> = gson.fromJson(json, type)
@@ -720,6 +720,8 @@ class OaflixApi(context: Context) {
             val rawVideo = row["video_url"]?.toString().orEmpty()
             val chosenPublisherIntro = row["intro_id"]?.toString()?.let { introsById[it] }
                 ?.takeIf { it["intro_kind"]?.toString() != "brand" }
+            val chosenRecap = row["recap_id"]?.toString()?.let { introsById[it] }
+                ?.takeIf { it["intro_kind"]?.toString() == "recap" }
             val renditionPaths = (row["playback_sources"] as? List<*>)?.mapNotNull { source ->
                 (source as? Map<*, *>)?.get("path")?.toString()?.takeIf { it.isNotBlank() }
             }.orEmpty()
@@ -736,6 +738,7 @@ class OaflixApi(context: Context) {
                 row["video_path"]?.toString().orEmpty(),
                 defaultBrandIntro?.get("storage_path")?.toString().orEmpty(),
                 chosenPublisherIntro?.get("storage_path")?.toString().orEmpty(),
+                chosenRecap?.get("storage_path")?.toString().orEmpty(),
                 *renditionPaths.toTypedArray(),
                 *subtitlePaths.toTypedArray(),
                 *audioPaths.toTypedArray(),
@@ -780,7 +783,13 @@ class OaflixApi(context: Context) {
             val chosenPublisherIntro = row["intro_id"]?.toString()?.let { introsById[it] }
                 ?.takeIf { it["intro_kind"]?.toString() != "brand" }
             val brandIntroVideoPath = defaultBrandIntro?.get("storage_path")?.toString().orEmpty()
-            val introVideoPath = chosenPublisherIntro?.get("storage_path")?.toString().orEmpty()
+            // Older publishers could select a recap through intro_id. Preserve that asset and label it correctly.
+            val selectedRecap = row["recap_id"]?.toString()?.let { introsById[it] }
+                ?.takeIf { it["intro_kind"]?.toString() == "recap" }
+                ?: chosenPublisherIntro?.takeIf { it["intro_kind"]?.toString() == "recap" }
+            val introVideoPath = chosenPublisherIntro?.takeUnless { it["intro_kind"]?.toString() == "recap" }
+                ?.get("storage_path")?.toString().orEmpty()
+            val recapVideoPath = selectedRecap?.get("storage_path")?.toString().orEmpty()
             val video = if (isEmbargoed) null else when {
                 videoPath.isNotBlank() -> signedUrls[videoPath]
                 rawVideo.startsWith("https://") || rawVideo.startsWith("http://") -> rawVideo
@@ -834,6 +843,9 @@ class OaflixApi(context: Context) {
                 audioTracks = audioTracks,
                 introStartSeconds = (row["intro_start_seconds"] as? Number)?.toInt(),
                 introEndSeconds = (row["intro_end_seconds"] as? Number)?.toInt(),
+                recapStartSeconds = (row["recap_start_seconds"] as? Number)?.toInt(),
+                recapEndSeconds = (row["recap_end_seconds"] as? Number)?.toInt(),
+                recapVideoPath = recapVideoPath.takeIf { it.isNotBlank() && row["content_type"]?.toString() != "series" },
                 brandIntroVideoPath = brandIntroVideoPath.takeIf { it.isNotBlank() && row["content_type"]?.toString() != "series" },
                 introVideoPath = introVideoPath.takeIf { it.isNotBlank() && row["content_type"]?.toString() != "series" },
                 contentType = row["content_type"]?.toString() ?: "movie",
