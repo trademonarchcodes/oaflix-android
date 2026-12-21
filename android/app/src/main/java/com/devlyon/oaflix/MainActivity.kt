@@ -1312,30 +1312,6 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
-                            sharingShort = shortShareBusy,
-                            onShareShort = {
-                                if (!shortShareBusy) {
-                                    shortShareBusy = true
-                                    Toast.makeText(this@MainActivity, "Preparing your OAFLIX-branded Short…", Toast.LENGTH_SHORT).show()
-                                    lifecycleScope.launch {
-                                        try {
-                                            val source = withContext(Dispatchers.IO) { api.offlineVideoUrl(currentMovie) }
-                                            val brandedFile = ShortVideoWatermarker.export(this@MainActivity, Uri.parse(source))
-                                            val contentUri = FileProvider.getUriForFile(this@MainActivity,
-                                                "${packageName}.fileprovider", brandedFile)
-                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                type = "video/mp4"
-                                                putExtra(Intent.EXTRA_STREAM, contentUri)
-                                                clipData = ClipData.newUri(contentResolver, "OAFLIX Short", contentUri)
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            }
-                                            startActivity(Intent.createChooser(shareIntent, "Share OAFLIX Short"))
-                                        } catch (e: Exception) {
-                                            Toast.makeText(this@MainActivity, e.message ?: "Could not prepare branded video.", Toast.LENGTH_LONG).show()
-                                        } finally { shortShareBusy = false }
-                                    }
-                                }
-                            },
                             onLike = {
                                 val next = currentMovie.id !in likedIds
                                 lifecycleScope.launch {
