@@ -1,6 +1,7 @@
 package com.devlyon.oaflix
 
 import android.content.Context
+import androidx.media3.common.MediaItem
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import okhttp3.MediaType.Companion.toMediaType
@@ -9,6 +10,15 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+
+internal data class ViewerOpeningUrls(val brand: String? = null, val recap: String? = null, val intro: String? = null) {
+    fun mediaItems(): List<MediaItem> = listOf(
+        ViewerPlaybackPolicy.BRAND to brand, ViewerPlaybackPolicy.RECAP to recap, ViewerPlaybackPolicy.CREATOR to intro
+    ).mapNotNull { (id, url) ->
+        url?.takeIf { it.isNotBlank() }?.let { MediaItem.Builder().setMediaId(id).setUri(it).build() }
+    }
+}
+internal data class ViewerPlaybackUrls(val feature: String?, val openings: ViewerOpeningUrls, val subtitle: String?)
 
 class OaflixApi(context: Context) {
     private val appContext = context.applicationContext
@@ -534,8 +544,37 @@ class OaflixApi(context: Context) {
             .post(body).header("Prefer", "resolution=merge-duplicates,return=minimal").build())
     }
 
-    fun signedMediaUrl(path: String): String =
-        signedStorageUrl(path, validAccessToken(), 21600)
+    // Only a short-lived, same-session cache of signed URLs; never download a second video.
+    private data class WarmUrls(val token: String, val created: Long, val urls: Map<String, String>)
+    @Volatile private var warmUrls: WarmUrls? = null
+
+    fun signedMediaUrl(path: String): String {
+        val token = validAccessToken()
+        val cached = warmUrls
+        if (cached != null && cached.token == token &&
+            android.os.SystemClock.elapsedRealtime() - cached.created < 120_000L) {
+            cached.urls[path.trim('/')]?.let { return it }
+        }
+        return signedStorageUrl(path, token, 21600)
+    }
+
+    internal fun warmNextPlayback(movie: Movie) {
+        val token = validAccessToken()
+        val paths = listOfNotNull(movie.videoPath, movie.brandIntroVideoPath, movie.recapVideoPath, movie.introVideoPath) +
+            movie.playbackSources.map { it.path } + movie.audioTracks.map { it.path } + movie.subtitles.map { it.path }
+        val urls = signedStorageUrls(paths, token)
+        warmUrls = WarmUrls(token, android.os.SystemClock.elapsedRealtime(), urls)
+    }
+
+    internal fun preparePlaybackUrls(movie: Movie, trailer: Boolean, featurePath: String?, offlineUrl: String?,
+                                     subtitlePath: String?): ViewerPlaybackUrls {
+        fun signed(path: String?): String? = path?.takeIf { it.isNotBlank() }?.let { signedMediaUrl(it) }
+        fun optional(path: String?): String? = runCatching { signed(path) }.getOrNull()
+        val feature = if (trailer) signed(featurePath) ?: movie.trailer else offlineUrl ?: signed(featurePath) ?: movie.video
+        val openings = if (trailer || movie.contentType == "short_clip") ViewerOpeningUrls() else
+            ViewerOpeningUrls(signed(movie.brandIntroVideoPath), optional(movie.recapVideoPath), optional(movie.introVideoPath))
+        return ViewerPlaybackUrls(feature, openings, optional(subtitlePath))
+    }
 
     fun offlineVideoUrl(movie: Movie): String {
         val path = movie.playbackSources.maxByOrNull { it.height }?.path?.takeIf { it.isNotBlank() } ?: movie.videoPath
