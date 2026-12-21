@@ -2209,7 +2209,7 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
     val context = LocalContext.current
     val pagerState = rememberPagerState(pageCount = { clips.size })
     val activeClip = clips.getOrNull(pagerState.currentPage) ?: clips.first()
-    val player = remember(context) {
+    val shortsPlayer = remember(context) {
         ExoPlayer.Builder(context).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
             playWhenReady = true
@@ -2217,20 +2217,20 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
         }
     }
 
-    DisposableEffect(player) {
+    DisposableEffect(shortsPlayer) {
         onDispose {
-            player.playWhenReady = false
-            player.release()
+            shortsPlayer.playWhenReady = false
+            shortsPlayer.release()
         }
     }
 
     LaunchedEffect(activeClip.id, activeClip.video) {
         val video = activeClip.video
-        player.stop()
-        player.clearMediaItems()
+        shortsPlayer.stop()
+        shortsPlayer.clearMediaItems()
         if (!video.isNullOrBlank()) {
-            player.setMediaItem(MediaItem.fromUri(Uri.parse(video)))
-            player.prepare()
+            shortsPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(video)))
+            shortsPlayer.prepare()
             player.playWhenReady = true
         }
     }
@@ -2251,11 +2251,11 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
                             resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                             setKeepContentOnPlayerReset(true)
-                            player = player
+                            this.player = shortsPlayer
                         }
                     },
                     update = { view ->
-                        if (view.player !== player) view.player = player
+                        if (view.player !== shortsPlayer) view.player = shortsPlayer
                     },
                     modifier = Modifier.fillMaxSize()
                 )
