@@ -154,7 +154,18 @@ data class Movie(
     val contentType: String = "movie", val parentContentId: String? = null,
     val seasonNumber: Int? = null, val episodeNumber: Int? = null,
     val partNumber: Int? = null, val episodeTitle: String? = null, val isAvailable: Boolean = true, val releaseDate: String? = null,
-    val isTrailerAvailable: Boolean = isAvailable
+    val isTrailerAvailable: Boolean = isAvailable,
+    val likesCount: Long = 0L
+)
+
+data class ShortComment(
+    val id: String,
+    val movieId: String,
+    val userId: String,
+    val authorName: String,
+    val authorAvatarUrl: String?,
+    val body: String,
+    val createdAt: String
 )
 
 data class PlaybackRendition(val label: String, val height: Int, val path: String, val default: Boolean = false)
@@ -1267,6 +1278,7 @@ class MainActivity : ComponentActivity() {
                             },
                             isShort = currentMovie.contentType == "short_clip",
                             hasNextShort = nextShortClip != null,
+                            viewerUserId = guideAccountId,
                             isLiked = currentMovie.id in likedIds,
                             likeCount = currentMovie.likesCount,
                             onLike = {
@@ -2885,7 +2897,7 @@ private fun FullscreenPlayerScreen(
     brightness: Float, onBrightness: (Float) -> Unit, volume: Float, onVolume: (Float) -> Unit,
     onBack: () -> Unit, onNext: () -> Unit,
     isShort: Boolean, hasNextShort: Boolean, onNextShort: () -> Unit,
-    isLiked: Boolean, likeCount: Long, onLike: () -> Unit,
+    viewerUserId: String, isLiked: Boolean, likeCount: Long, onLike: () -> Unit,
     comments: List<ShortComment>, commentsLoading: Boolean, commentsBusy: Boolean, commentsMessage: String,
     onLoadComments: () -> Unit, onPostComment: (String) -> Unit, onDeleteComment: (ShortComment) -> Unit,
     isPlayingIntro: Boolean, onSkipIntro: (Int) -> Unit
@@ -3149,7 +3161,7 @@ private fun FullscreenPlayerScreen(
                                         Text(runCatching { java.time.OffsetDateTime.parse(comment.createdAt).toLocalDateTime().toString().replace('T',' ').take(16) }.getOrDefault(""),
                                             color = Muted, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
                                     }
-                                    if (comment.userId.isNotBlank() && comment.userId == guideAccountId) {
+                                    if (comment.userId.isNotBlank() && comment.userId == viewerUserId) {
                                         Text("DELETE", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                                             modifier = Modifier.clickable { onDeleteComment(comment) }.padding(5.dp))
                                     }
