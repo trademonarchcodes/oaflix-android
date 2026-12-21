@@ -823,7 +823,8 @@ class OaflixApi(context: Context) {
                 episodeTitle = row["episode_title"]?.toString(),
                 isAvailable = !isEmbargoed,
                 releaseDate = releaseDate,
-                isTrailerAvailable = !isUnpublished && !episodeParentUnavailable && trailerPath.isNotBlank()
+                isTrailerAvailable = !isUnpublished && !episodeParentUnavailable && trailerPath.isNotBlank(),
+                likesCount = (row["likes_count"] as? Number)?.toLong() ?: 0L
             )
         }
 
