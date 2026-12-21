@@ -1391,7 +1391,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }, { openDiscover() }, { selectedTab = "Shorts" }, { openGenre(it) }
                                         )
-                                        "Shorts" -> ShortsScreen(movies.filter { it.contentType == "short_clip" && it.isAvailable }, busy) { movie ->
+                                        "Shorts" -> ShortsScreen(movies.filter { it.contentType == "short_clip" && it.isAvailable }, busy, api) { movie ->
                                             resumeRequested = false; selected = movie; playingTrailer = false; playingBrandIntro = false; playingIntro = false; isPlayerOpen = true; featureMessage = ""
                                         }
                                         "Discover" -> DiscoverScreen(movies, query, { query = it }, discoverGenre, { discoverGenre = it }, { selected = it }, {
@@ -2190,63 +2190,144 @@ private fun ComingSoonRail(
 }
 
 @Composable
-private fun ShortsScreen(clips: List<Movie>, busy: Boolean, onPlay: (Movie) -> Unit) {
+private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPlay: (Movie) -> Unit) {
     if (clips.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("OAFLIX SHORTS", color = White, fontSize = 24.sp, fontWeight = FontWeight.Black)
                 Spacer(Modifier.height(10.dp))
-                Text(if (busy) "Loading short clips…" else "Short clips approved for release will appear here.", color = Muted,
-                    fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(if (busy) "Loading short clips…" else "Short clips approved for release will appear here.", color = Muted, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
         return
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pageHeight = maxHeight - 8.dp
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(clips, key = { it.id }) { clip ->
-                Box(
-                    Modifier.fillMaxWidth().height(pageHeight).clip(RoundedCornerShape(18.dp))
-                        .background(Panel).clickable { onPlay(clip) }
-                ) {
-                    AsyncImage(
-                        model = clip.poster,
-                        contentDescription = clip.title,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Image(
-                        painter = painterResource(R.drawable.oaflix_logo),
-                        contentDescription = "OAFLIX",
-                        modifier = Modifier.align(Alignment.TopStart).padding(14.dp).size(28.dp).alpha(0.94f)
-                    )
-                    Box(Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(listOf(Color(0x11000000), Color(0x33000000), Color(0xEE000000)))
-                    ))
-                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(22.dp)) {
-                        Text("OAFLIX  •  SHORTS", color = Color.White, fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
-                        Text(clip.title, color = White, fontSize = 26.sp, fontWeight = FontWeight.Black,
-                            maxLines = 2, modifier = Modifier.padding(top = 8.dp))
-                        clip.synopsis?.takeIf { it.isNotBlank() }?.let {
-                            Text(it, color = Color(0xFFE0E0E0), fontSize = 12.sp, maxLines = 3,
-                                modifier = Modifier.padding(top = 7.dp))
-                        }
-                        Button(onClick = { onPlay(clip) }, modifier = Modifier.fillMaxWidth().padding(top = 15.dp).height(48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Accent), shape = RoundedCornerShape(8.dp)) {
+                Box(Modifier.fillMaxWidth().height(pageHeight).clip(RoundedCornerShape(18.dp)).background(Panel).clickable { onPlay(clip) }) {
+                    AsyncImage(model = clip.poster, contentDescription = clip.title, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Image(painter = painterResource(R.drawable.oaflix_logo), contentDescription = "OAFLIX", modifier = Modifier.align(Alignment.TopStart).padding(14.dp).size(28.dp).alpha(0.94f))
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x11000000), Color(0x33000000), Color(0xEE000000)))))
+                    ShortEngagementControls(api, clip, Modifier.align(Alignment.CenterEnd).padding(end = 10.dp))
+                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 22.dp, end = 78.dp, top = 22.dp, bottom = 22.dp)) {
+                        Text("OAFLIX  •  SHORTS", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
+                        Text(clip.title, color = White, fontSize = 26.sp, fontWeight = FontWeight.Black, maxLines = 2, modifier = Modifier.padding(top = 8.dp))
+                        clip.synopsis?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color(0xFFE0E0E0), fontSize = 12.sp, maxLines = 3, modifier = Modifier.padding(top = 7.dp)) }
+                        Button(onClick = { onPlay(clip) }, modifier = Modifier.fillMaxWidth().padding(top = 15.dp).height(48.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent), shape = RoundedCornerShape(8.dp)) {
                             Text("▶  WATCH CLIP", color = White, fontWeight = FontWeight.Bold)
                         }
-                        Text("Swipe up for the next clip", color = Color(0xFFD0D0D0), fontSize = 10.sp,
-                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp))
+                        Text("Swipe up for the next clip", color = Color(0xFFD0D0D0), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp))
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ShortEngagementControls(api: OaflixApi, clip: Movie, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    var likeCount by remember(clip.id) { mutableLongStateOf(0L) }
+    var liked by remember(clip.id) { mutableStateOf(false) }
+    var loading by remember(clip.id) { mutableStateOf(true) }
+    var comments by remember(clip.id) { mutableStateOf<List<Map<String, String>>>(emptyList()) }
+    var commentsOpen by remember(clip.id) { mutableStateOf(false) }
+    var commentText by remember(clip.id) { mutableStateOf("") }
+    var commentBusy by remember(clip.id) { mutableStateOf(false) }
+    var message by remember(clip.id) { mutableStateOf("") }
+    var currentUserId by remember(clip.id) { mutableStateOf("") }
+
+    LaunchedEffect(clip.id) {
+        val engagement = withContext(Dispatchers.IO) { runCatching { api.shortEngagement(clip.id) } }
+        engagement.onSuccess { likeCount = it.first; liked = it.second }.onFailure { message = it.message ?: "Couldn't load likes." }
+        val loadedComments = withContext(Dispatchers.IO) { runCatching { api.shortComments(clip.id) } }
+        loadedComments.onSuccess { comments = it }
+        val user = withContext(Dispatchers.IO) { runCatching { api.currentUserDetails()["id"].orEmpty() } }
+        user.onSuccess { currentUserId = it }
+        loading = false
+    }
+
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(enabled = !loading) {
+            val previousLiked = liked
+            val previousCount = likeCount
+            liked = !liked
+            likeCount = (likeCount + if (liked) 1 else -1).coerceAtLeast(0)
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { api.setMovieLiked(clip.id, liked) } }
+                if (result.isFailure) {
+                    liked = previousLiked
+                    likeCount = previousCount
+                    message = result.exceptionOrNull()?.message ?: "Couldn't update your like."
+                }
+            }
+        }.padding(5.dp)) {
+            Text(if (liked) "♥" else "♡", color = if (liked) Accent else White, fontSize = 31.sp, fontWeight = FontWeight.Bold)
+            Text(if (loading) "…" else likeCount.toString(), color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable {
+            commentsOpen = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { api.shortComments(clip.id) } }
+                result.onSuccess { comments = it }.onFailure { message = it.message ?: "Couldn't load comments." }
+            }
+        }.padding(5.dp)) {
+            Text("●", color = White, fontSize = 24.sp)
+            Text("Comments", color = White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        }
+        if (message.isNotBlank()) Text("!", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+
+    if (commentsOpen) {
+        AlertDialog(
+            onDismissRequest = { commentsOpen = false },
+            containerColor = Panel,
+            title = { Text("Comments · ${comments.size}", color = White, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(Modifier.fillMaxWidth()) {
+                    if (comments.isEmpty()) Text("Be the first to comment.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp))
+                    else LazyColumn(Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(comments, key = { it["id"].orEmpty() }) { item ->
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(item["author_name"].orEmpty().ifBlank { "OAFLIX Viewer" }, color = White, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    if (item["user_id"] == currentUserId) Text("Delete", color = Accent, fontSize = 11.sp, modifier = Modifier.clickable {
+                                        val id = item["id"].orEmpty()
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) { runCatching { api.deleteShortComment(id) } }
+                                            if (result.isSuccess) comments = comments.filterNot { it["id"] == id }
+                                            else message = result.exceptionOrNull()?.message ?: "Couldn't delete comment."
+                                        }
+                                    }.padding(5.dp))
+                                }
+                                Text(item["body"].orEmpty(), color = Color(0xFFE0E0E0), fontSize = 13.sp)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(value = commentText, onValueChange = { if (it.length <= 1000) commentText = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Add a comment…") }, maxLines = 3)
+                    if (message.isNotBlank()) Text(message, color = Accent, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = commentText.isNotBlank() && !commentBusy, onClick = {
+                    val toPost = commentText.trim()
+                    commentBusy = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { runCatching { api.postShortComment(clip.id, toPost) } }
+                        if (result.isSuccess) {
+                            commentText = ""
+                            val refreshed = withContext(Dispatchers.IO) { runCatching { api.shortComments(clip.id) } }
+                            refreshed.onSuccess { comments = it }
+                            message = ""
+                        } else message = result.exceptionOrNull()?.message ?: "Couldn't post comment."
+                        commentBusy = false
+                    }
+                }) { Text(if (commentBusy) "Posting…" else "Post", color = Accent) }
+            },
+            dismissButton = { TextButton(onClick = { commentsOpen = false }) { Text("Close", color = White) } }
+        )
     }
 }
 
