@@ -2884,6 +2884,7 @@ private fun probeVideoDuration(context: android.content.Context, source: String)
     finally { runCatching { retriever.release() } }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FullscreenPlayerScreen(
     movie: Movie, player: ExoPlayer?, probedDurations: Map<String, Long>, quality: String, onQuality: (String) -> Unit,
