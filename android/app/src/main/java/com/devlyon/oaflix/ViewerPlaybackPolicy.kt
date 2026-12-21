@@ -5,6 +5,7 @@ internal object ViewerPlaybackPolicy {
     const val FEATURE = "oaflix-feature"
     const val BRAND = "oaflix-brand-intro"
     const val CREATOR = "oaflix-creator-intro"
+    const val RECAP = "oaflix-creator-recap"
     const val TRAILER = "oaflix-trailer"
 
     data class Cursor(val mediaId: String, val positionMs: Long)
@@ -37,7 +38,7 @@ internal object ViewerPlaybackPolicy {
         return start(items, null, savedFeatureMs)
     }
 
-    fun isResumeItem(mediaId: String?): Boolean = mediaId == BRAND || mediaId == CREATOR || mediaId == FEATURE
+    fun isResumeItem(mediaId: String?): Boolean = mediaId == BRAND || mediaId == CREATOR || mediaId == RECAP || mediaId == FEATURE
 
     /** Unknown durations never become zero-length segments or reset the displayed clock. */
     fun progress(segments: List<Segment>, cursor: Cursor?): Progress {
@@ -81,7 +82,26 @@ internal object ViewerPlaybackPolicy {
     ): Boolean = isCurrentSession && open && enabled && hasNext &&
         mediaId == FEATURE && actuallyEnded && !failed
 
-    const val NEXT_COUNTDOWN_SECONDS = 5
+    const val NEXT_COUNTDOWN_SECONDS = 10
+
+    enum class Opening { RECAP, INTRO }
+    data class Skip(val opening: Opening, val endMs: Long?) // null means next playlist item
+
+    /** Separate openings use their own timeline; embedded segments use feature-relative seconds.
+     * Require a known positive duration; malformed or out-of-bounds windows are ignored. */
+    fun skip(mediaId: String?, positionMs: Long, durationMs: Long, introStart: Int?, introEnd: Int?,
+             recapStart: Int?, recapEnd: Int?): Skip? {
+        if (mediaId == RECAP) return Skip(Opening.RECAP, null)
+        if (mediaId == CREATOR) return Skip(Opening.INTRO, null)
+        if (mediaId != FEATURE || positionMs < 0L || durationMs <= 0L) return null
+        fun range(start: Int?, end: Int?, kind: Opening): Skip? {
+            val from = (start ?: 0).toLong() * 1000L
+            val endMs = (end ?: return null).toLong() * 1000L
+            if (from < 0 || endMs <= from || endMs > durationMs) return null
+            return if (positionMs >= from && positionMs < endMs) Skip(kind, endMs) else null
+        }
+        return range(recapStart, recapEnd, Opening.RECAP) ?: range(introStart, introEnd, Opening.INTRO)
+    }
 
     /** Display-only hint, recomputed from the actual feature position, never a timer. */
     fun nextHintSeconds(mediaId: String?, durationMs: Long, positionMs: Long): Int? {
