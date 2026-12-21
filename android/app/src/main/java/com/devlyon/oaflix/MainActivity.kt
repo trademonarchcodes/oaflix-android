@@ -2411,7 +2411,7 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
                     onInteraction = { revealProgressTracker() },
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, bottom = 3.dp)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 3.dp)
                 )
             }
 
