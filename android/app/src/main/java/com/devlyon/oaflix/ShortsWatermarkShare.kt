@@ -7,7 +7,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.DrawableOverlay
 import androidx.media3.effect.OverlayEffect
-import androidx.media3.effect.StaticOverlaySettings
+import androidx.media3.effect.OverlaySettings
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
@@ -28,7 +28,7 @@ internal object ShortsWatermarkShare {
             return@suspendCancellableCoroutine
         }
         drawable.setBounds(0, 0, drawable.intrinsicWidth, drawable.intrinsicHeight)
-        val settings = StaticOverlaySettings.Builder()
+        val settings = OverlaySettings.Builder()
             .setScale(0.14f, 0.14f)
             .setOverlayFrameAnchor(1f, -1f)
             .setBackgroundFrameAnchor(0.88f, -0.88f)
