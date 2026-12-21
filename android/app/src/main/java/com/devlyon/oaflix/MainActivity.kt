@@ -2482,7 +2482,6 @@ private fun ShortVideoProgressTracker(
     }
 }
 
-@Composable
 private fun formatCompactCount(count: Long): String {
     val safeCount = count.coerceAtLeast(0L)
     if (safeCount < 1_000L) return safeCount.toString()
@@ -2492,6 +2491,7 @@ private fun formatCompactCount(count: Long): String {
     val display = if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()
     return "$display$suffix"
 }
+@Composable
 private fun ShortEngagementControls(
     api: OaflixApi,
     clip: Movie,
