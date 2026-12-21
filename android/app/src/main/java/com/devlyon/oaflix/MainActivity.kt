@@ -610,8 +610,9 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(selected?.id) {
                 if (selected != null) featureMessage = ""
                 playingTrailer = false
-                playingBrandIntro = selected?.brandIntroVideoPath?.isNotBlank() == true
-                playingIntro = selected?.brandIntroVideoPath.isNullOrBlank() && selected?.introVideoPath?.isNotBlank() == true
+                val isShortClip = selected?.contentType == "short_clip"
+                playingBrandIntro = !isShortClip && selected?.brandIntroVideoPath?.isNotBlank() == true
+                playingIntro = !isShortClip && selected?.brandIntroVideoPath.isNullOrBlank() && selected?.introVideoPath?.isNotBlank() == true
                 subtitleSelection = "auto"
                 audioSelection = null
                 playbackSpeed = 1f
@@ -735,6 +736,13 @@ class MainActivity : ComponentActivity() {
             }
 
             val playbackQuality = playerQuality
+            // The catalogue API orders published content by created_at descending, so the
+            // next item in this list is the next older Short. New uploads stay at the top.
+            val shortClips = movies.filter { it.contentType == "short_clip" && it.isAvailable }
+            val nextShortClip = selected?.takeIf { it.contentType == "short_clip" }?.let { current ->
+                val currentIndex = shortClips.indexOfFirst { it.id == current.id }
+                if (currentIndex >= 0) shortClips.getOrNull(currentIndex + 1) else shortClips.firstOrNull()
+            }
             val nextPlayableContent = selected?.let { current -> when (current.contentType) {
                 "movie" -> movies.filter { it.contentType == "movie_part" && it.parentContentId == current.id && it.isAvailable }.sortedBy { it.partNumber ?: 0 }.firstOrNull()
                 "episode" -> movies.filter { it.contentType == "episode" && it.parentContentId == current.parentContentId && it.isAvailable }
@@ -831,8 +839,9 @@ class MainActivity : ComponentActivity() {
                                 ?: featurePath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) }
                                 ?: movie.video
                         }
-                        val brand = if (!playingTrailer) movie.brandIntroVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
-                        val creator = if (!playingTrailer) movie.introVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
+                        val isShortClip = movie.contentType == "short_clip"
+                        val brand = if (!playingTrailer && !isShortClip) movie.brandIntroVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
+                        val creator = if (!playingTrailer && !isShortClip) movie.introVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
                         // An unavailable caption must not prevent the main video from playing.
                         val subtitle = subtitleTrack?.path?.takeIf { it.isNotBlank() }?.let { path ->
                             runCatching { api.signedMediaUrl(path) }.getOrNull()
@@ -1129,13 +1138,13 @@ class MainActivity : ComponentActivity() {
                 activePlayer?.addListener(listener)
                 onDispose { activePlayer?.removeListener(listener) }
             }
-            DisposableEffect(isPlayerOpen) {
+            DisposableEffect(isPlayerOpen, selected?.contentType) {
                 isFullscreenPlaybackActive = isPlayerOpen
                 if (isPlayerOpen) {
-                    // Protect every playback screen, including loading, intros, trailers,
-                    // offline playback, controls and picture-in-picture.
+                    // Movies and episodes remain landscape; short clips stay in portrait.
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_SECURE)
-                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    requestedOrientation = if (selected?.contentType == "short_clip")
+                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                     WindowInsetsControllerCompat(window, window.decorView).apply {
                         hide(WindowInsetsCompat.Type.systemBars())
                         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -1251,6 +1260,12 @@ class MainActivity : ComponentActivity() {
                             onNext = {
                                 if (selected?.id == currentMovie.id && !playingTrailer)
                                     nextPlayableContent?.let { resumeRequested = false; selected = it; playingTrailer = false }
+                            },
+                            isShort = currentMovie.contentType == "short_clip",
+                            hasNextShort = nextShortClip != null,
+                            onNextShort = {
+                                if (selected?.id == currentMovie.id && currentMovie.contentType == "short_clip")
+                                    nextShortClip?.let { resumeRequested = false; selected = it; playingTrailer = false; playingBrandIntro = false; playingIntro = false }
                             },
                             isPlayingIntro = playingIntro,
                             onSkipIntro = { end ->
@@ -2808,7 +2823,9 @@ private fun FullscreenPlayerScreen(
     playbackMessage: String, preparingPlayback: Boolean, onRetryPlayback: () -> Unit,
     locked: Boolean, onLock: () -> Unit,
     brightness: Float, onBrightness: (Float) -> Unit, volume: Float, onVolume: (Float) -> Unit,
-    onBack: () -> Unit, onNext: () -> Unit, isPlayingIntro: Boolean, onSkipIntro: (Int) -> Unit
+    onBack: () -> Unit, onNext: () -> Unit,
+    isShort: Boolean, hasNextShort: Boolean, onNextShort: () -> Unit,
+    isPlayingIntro: Boolean, onSkipIntro: (Int) -> Unit
 ) {
     val guide = currentViewerWalkthrough()
     var guideSeeking by remember(player) { mutableStateOf(false) }
@@ -2882,6 +2899,7 @@ private fun FullscreenPlayerScreen(
     }
     val showLoadingSpinner = playbackMessage.isBlank() && (preparingPlayback || mediaLoading)
     val latestOnNext by rememberUpdatedState(onNext)
+    val latestOnNextShort by rememberUpdatedState(onNextShort)
     val gestureContext = LocalContext.current
     val latestPlayer by rememberUpdatedState(player)
     val latestBrightness by rememberUpdatedState(brightness)
@@ -2908,6 +2926,14 @@ private fun FullscreenPlayerScreen(
                     if (seekRelative(p, 5_000L)) seekFeedback = "+5 SECONDS"
                 }
                 return true
+            }
+            override fun onFling(first: MotionEvent?, current: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (isShort && !latestLocked && first != null &&
+                    first.y - current.y > gestureViewHeight * 0.16f && velocityY < -450f) {
+                    latestOnNextShort()
+                    return true
+                }
+                return false
             }
             override fun onScroll(first: MotionEvent?, current: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
                 if (latestLocked || first == null || gestureViewHeight <= 0) return latestLocked
@@ -2983,6 +3009,16 @@ private fun FullscreenPlayerScreen(
             view.post { gestureViewWidth = view.width; gestureViewHeight = view.height }
             view.setOnTouchListener { _, event -> if (latestLocked) true else gestureDetector.onTouchEvent(event) }
         })
+        if (isShort && !locked) {
+            Text(
+                if (hasNextShort) "SWIPE UP FOR NEXT SHORT" else "YOU'RE ALL CAUGHT UP",
+                color = Color.White.copy(alpha = 0.88f), fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp)
+                    .clip(RoundedCornerShape(20.dp)).background(Color(0x99000000))
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
+            )
+        }
         if (player != null) {
             Image(
                 painter = painterResource(R.drawable.oaflix_logo),
