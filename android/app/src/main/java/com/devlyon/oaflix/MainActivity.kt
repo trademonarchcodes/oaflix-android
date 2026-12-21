@@ -2486,8 +2486,8 @@ private fun ShortVideoProgressTracker(
 private fun formatCompactCount(count: Long): String {
     val safeCount = count.coerceAtLeast(0L)
     if (safeCount < 1_000L) return safeCount.toString()
-    val divisor = when { safeCount >= 1_000_000_000L -> 1_000_000_000.0; safeCount >= 1_000_000L -> 1_000_000.0; else -> 1_000.0 }
-    val suffix = when { safeCount >= 1_000_000_000L -> "B"; safeCount >= 1_000_000L -> "M"; else -> "k" }
+    val divisor = when { safeCount >= 999_950_000L -> 1_000_000_000.0; safeCount >= 999_950L -> 1_000_000.0; else -> 1_000.0 }
+    val suffix = when { safeCount >= 999_950_000L -> "B"; safeCount >= 999_950L -> "M"; else -> "k" }
     val rounded = kotlin.math.round((safeCount.toDouble() / divisor) * 10.0) / 10.0
     val display = if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()
     return "$display$suffix"
