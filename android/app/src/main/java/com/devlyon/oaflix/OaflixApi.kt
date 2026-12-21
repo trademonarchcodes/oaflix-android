@@ -411,6 +411,15 @@ class OaflixApi(context: Context) {
         return count to likedRows.isNotEmpty()
     }
 
+    fun recordShortTapLike(movieId: String) {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val body = gson.toJson(mapOf("movie_id" to movieId, "user_id" to userId))
+            .toRequestBody("application/json".toMediaType())
+        execute(request("/rest/v1/short_like_events", token).post(body)
+            .header("Prefer", "return=minimal").build())
+    }
+
     fun shortComments(movieId: String): List<Map<String, String>> {
         val token = validAccessToken()
         val path = "/rest/v1/short_comments?select=id,user_id,author_name,author_avatar_url,body,created_at&movie_id=eq.$movieId&order=created_at.desc&limit=100"
