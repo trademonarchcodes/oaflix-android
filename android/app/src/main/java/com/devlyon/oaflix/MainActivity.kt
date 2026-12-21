@@ -18,6 +18,7 @@ import android.provider.Settings
 import android.Manifest
 import android.os.Build
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.app.NotificationManagerCompat
@@ -2237,6 +2238,8 @@ private fun ShortEngagementControls(api: OaflixApi, clip: Movie, modifier: Modif
     var commentBusy by remember(clip.id) { mutableStateOf(false) }
     var message by remember(clip.id) { mutableStateOf("") }
     var currentUserId by remember(clip.id) { mutableStateOf("") }
+    var shareBusy by remember(clip.id) { mutableStateOf(false) }
+    val context = LocalContext.current
 
     LaunchedEffect(clip.id) {
         val engagement = withContext(Dispatchers.IO) { runCatching { api.shortEngagement(clip.id) } }
@@ -2265,6 +2268,30 @@ private fun ShortEngagementControls(api: OaflixApi, clip: Movie, modifier: Modif
         }.padding(5.dp)) {
             Text(if (liked) "♥" else "♡", color = if (liked) Accent else White, fontSize = 31.sp, fontWeight = FontWeight.Bold)
             Text(if (loading) "…" else likeCount.toString(), color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(enabled = !shareBusy && !clip.video.isNullOrBlank()) {
+            shareBusy = true
+            scope.launch {
+                try {
+                    val source = Uri.parse(clip.video)
+                    val output = withContext(Dispatchers.IO) { ShortsWatermarkShare.export(context, source) }
+                    val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", output)
+                    val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "video/mp4"
+                        putExtra(android.content.Intent.EXTRA_STREAM, contentUri)
+                        clipData = android.content.ClipData.newUri(context.contentResolver, "OAFLIX Short", contentUri)
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(android.content.Intent.createChooser(sendIntent, "Share OAFLIX Short"))
+                } catch (error: Exception) {
+                    message = error.message ?: "Could not prepare this Short for sharing."
+                } finally {
+                    shareBusy = false
+                }
+            }
+        }.padding(5.dp)) {
+            Text("↗", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+            Text(if (shareBusy) "Preparing…" else "Share", color = White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable {
             commentsOpen = true
