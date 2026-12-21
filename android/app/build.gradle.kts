@@ -7,12 +7,12 @@ plugins {
 
 android {
     namespace = "com.devlyon.oaflix"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.devlyon.oaflix"
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 36
         versionCode = System.getenv("OAFLIX_VERSION_CODE")?.toIntOrNull() ?: 59
         versionName = System.getenv("OAFLIX_VERSION_NAME") ?: "1.3.48"
         buildConfigField("String", "SUPABASE_URL", "\"https://ucmjkynbsuwvaqtfzrcq.supabase.co\"")

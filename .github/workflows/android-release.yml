@@ -83,6 +83,10 @@ jobs:
           java-version: "17"
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Install Android 16 SDK
+        run: sdkmanager 'platforms;android-36'
 
       - name: Verify release signing secrets
         env:
@@ -145,7 +149,7 @@ jobs:
           BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
           echo "$BADGING" | grep -F "package: name='com.devlyon.oaflix' versionCode='$EXPECTED_VERSION_CODE' versionName='$EXPECTED_VERSION_NAME'"
           echo "$BADGING" | grep -F "sdkVersion:'24'"
-          echo "$BADGING" | grep -F "targetSdkVersion:'35'"
+          echo "$BADGING" | grep -F "targetSdkVersion:'36'"
           # AAPT2 may shorten APK resource paths, so do not assume the source
           # filename is preserved in badging. Record the actual compiled resource.
           echo "$BADGING" | grep -E '^application(-icon-[0-9]+)?:' || true
@@ -166,6 +170,7 @@ jobs:
           AAB="android/app/build/outputs/bundle/release/app-release.aab"
           test -s "$AAB"
           unzip -t "$AAB" >/dev/null
+          jarsigner -verify "$AAB"
           mkdir -p output
           cp "$AAB" output/OAFLIX-Viewer-Play-Store.aab
       - uses: actions/upload-artifact@v4
