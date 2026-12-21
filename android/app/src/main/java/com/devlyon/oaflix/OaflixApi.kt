@@ -407,6 +407,51 @@ class OaflixApi(context: Context) {
         execute(call)
     }
 
+    fun shortComments(movieId: String): List<ShortComment> {
+        val token = validAccessToken()
+        val path = "/rest/v1/short_comments?select=id,movie_id,user_id,author_name,author_avatar_url,body,created_at&movie_id=eq.$movieId&order=created_at.asc&limit=200"
+        val rows: List<Map<String, Any?>> = gson.fromJson(
+            execute(request(path, token).get().build()),
+            object : TypeToken<List<Map<String, Any?>>>() {}.type
+        )
+        return rows.mapNotNull { row ->
+            val id = row["id"]?.toString() ?: return@mapNotNull null
+            ShortComment(
+                id = id,
+                movieId = row["movie_id"]?.toString() ?: movieId,
+                userId = row["user_id"]?.toString() ?: "",
+                authorName = row["author_name"]?.toString() ?: "OAFLIX Viewer",
+                authorAvatarUrl = row["author_avatar_url"]?.toString(),
+                body = row["body"]?.toString() ?: "",
+                createdAt = row["created_at"]?.toString() ?: ""
+            )
+        }
+    }
+
+    fun postShortComment(movieId: String, bodyText: String, authorName: String, avatarUrl: String?) {
+        val clean = bodyText.trim()
+        if (clean.isBlank() || clean.length > 1000) throw IOException("Comments must be between 1 and 1,000 characters.")
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val payload = mapOf(
+            "movie_id" to movieId,
+            "user_id" to userId,
+            "author_name" to authorName.trim().ifBlank { "OAFLIX Viewer" }.take(60),
+            "author_avatar_url" to avatarUrl?.takeIf { it.isNotBlank() },
+            "body" to clean
+        )
+        execute(request("/rest/v1/short_comments", token).post(
+            gson.toJson(payload).toRequestBody("application/json".toMediaType())
+        ).header("Prefer", "return=minimal").build())
+    }
+
+    fun deleteShortComment(commentId: String) {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        execute(request("/rest/v1/short_comments?id=eq.$commentId&user_id=eq.$userId", token)
+            .delete().header("Prefer", "return=minimal").build())
+    }
+
     // The JWT subject scopes private, on-device storage only. Server requests still
     // authenticate through validAccessToken/currentUserId and the existing RLS.
     internal fun localOnboardingAccountId(): String? = localResumeUserId()
@@ -622,7 +667,7 @@ class OaflixApi(context: Context) {
         val token = validAccessToken()
         // Keep the catalogue query flat and resolve parent series explicitly.
         // This avoids a fragile self-embedded movies relationship in PostgREST.
-        val path = "/rest/v1/movies?select=id,title,synopsis,content_warnings,poster_url,poster_path,backdrop_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,is_published,moderation_status,trailer_path,playback_sources,subtitle_tracks,audio_tracks,intro_start_seconds,intro_end_seconds,intro_id,content_type,parent_content_id,season_number,episode_number,part_number,episode_title&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
+        val path = "/rest/v1/movies?select=id,title,synopsis,likes_count,content_warnings,poster_url,poster_path,backdrop_path,video_url,video_path,release_date,backdrop_url,genres,director,producer,runtime_minutes,content_rating,cast_names,is_featured,is_published,moderation_status,trailer_path,playback_sources,subtitle_tracks,audio_tracks,intro_start_seconds,intro_end_seconds,intro_id,content_type,parent_content_id,season_number,episode_number,part_number,episode_title&is_published=eq.true&moderation_status=eq.approved&order=created_at.desc"
         val json = execute(request(path, token).get().build())
         val type = object : TypeToken<List<Map<String, Any?>>>() {}.type
         val publishedRows: List<Map<String, Any?>> = gson.fromJson(json, type)
