@@ -2231,7 +2231,7 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
         if (!video.isNullOrBlank()) {
             shortsPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(video)))
             shortsPlayer.prepare()
-            player.playWhenReady = true
+            shortsPlayer.playWhenReady = true
         }
     }
 
