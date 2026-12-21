@@ -394,6 +394,59 @@ class OaflixApi(context: Context) {
         }.toMap()
     }
 
+    fun shortEngagement(movieId: String): Pair<Long, Boolean> {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val moviePath = "/rest/v1/movies?select=likes_count&id=eq.$movieId"
+        val movieRows: List<Map<String, Any?>> = gson.fromJson(
+            execute(request(moviePath, token).get().build()),
+            object : TypeToken<List<Map<String, Any?>>>() {}.type
+        )
+        val count = (movieRows.firstOrNull()?.get("likes_count") as? Number)?.toLong() ?: 0L
+        val likedPath = "/rest/v1/movie_likes?select=movie_id&movie_id=eq.$movieId&user_id=eq.$userId"
+        val likedRows: List<Map<String, Any?>> = gson.fromJson(
+            execute(request(likedPath, token).get().build()),
+            object : TypeToken<List<Map<String, Any?>>>() {}.type
+        )
+        return count to likedRows.isNotEmpty()
+    }
+
+    fun shortComments(movieId: String): List<Map<String, String>> {
+        val token = validAccessToken()
+        val path = "/rest/v1/short_comments?select=id,user_id,author_name,author_avatar_url,body,created_at&movie_id=eq.$movieId&order=created_at.desc&limit=100"
+        val rows: List<Map<String, Any?>> = gson.fromJson(
+            execute(request(path, token).get().build()),
+            object : TypeToken<List<Map<String, Any?>>>() {}.type
+        )
+        return rows.map { row -> row.mapValues { it.value?.toString().orEmpty() } }
+    }
+
+    fun postShortComment(movieId: String, comment: String) {
+        val bodyText = comment.trim()
+        if (bodyText.isBlank()) throw IOException("Write a comment first.")
+        if (bodyText.length > 1000) throw IOException("Comments must be 1,000 characters or fewer.")
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val profile = currentUserDetails()
+        val row = mapOf(
+            "movie_id" to movieId,
+            "user_id" to userId,
+            "author_name" to profile["display_name"].orEmpty().ifBlank { "OAFLIX Viewer" },
+            "author_avatar_url" to profile["avatar_url"].orEmpty().ifBlank { null },
+            "body" to bodyText
+        )
+        val requestBody = gson.toJson(row).toRequestBody("application/json".toMediaType())
+        execute(request("/rest/v1/short_comments", token).post(requestBody)
+            .header("Prefer", "return=minimal").build())
+    }
+
+    fun deleteShortComment(commentId: String) {
+        val token = validAccessToken()
+        val userId = currentUserId(token)
+        val path = "/rest/v1/short_comments?id=eq.$commentId&user_id=eq.$userId"
+        execute(request(path, token).delete().header("Prefer", "return=minimal").build())
+    }
+
     fun setMovieLiked(movieId: String, liked: Boolean) {
         val token = validAccessToken()
         val userId = currentUserId(token)
