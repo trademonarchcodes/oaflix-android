@@ -63,6 +63,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.media3.common.Player
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -2193,7 +2196,7 @@ private fun ComingSoonRail(
 @Composable
 private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPlay: (Movie) -> Unit) {
     if (clips.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Color.Black).padding(28.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("OAFLIX SHORTS", color = White, fontSize = 24.sp, fontWeight = FontWeight.Black)
                 Spacer(Modifier.height(10.dp))
@@ -2202,25 +2205,114 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
         }
         return
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val pageHeight = maxHeight - 8.dp
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(clips, key = { it.id }) { clip ->
-                Box(Modifier.fillMaxWidth().height(pageHeight).clip(RoundedCornerShape(18.dp)).background(Panel).clickable { onPlay(clip) }) {
-                    AsyncImage(model = clip.poster, contentDescription = clip.title, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    Image(painter = painterResource(R.drawable.oaflix_logo), contentDescription = "OAFLIX", modifier = Modifier.align(Alignment.TopStart).padding(14.dp).size(28.dp).alpha(0.94f))
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x11000000), Color(0x33000000), Color(0xEE000000)))))
-                    ShortEngagementControls(api, clip, Modifier.align(Alignment.CenterEnd).padding(end = 10.dp))
-                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 22.dp, end = 78.dp, top = 22.dp, bottom = 22.dp)) {
-                        Text("OAFLIX  •  SHORTS", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
-                        Text(clip.title, color = White, fontSize = 26.sp, fontWeight = FontWeight.Black, maxLines = 2, modifier = Modifier.padding(top = 8.dp))
-                        clip.synopsis?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color(0xFFE0E0E0), fontSize = 12.sp, maxLines = 3, modifier = Modifier.padding(top = 7.dp)) }
-                        Button(onClick = { onPlay(clip) }, modifier = Modifier.fillMaxWidth().padding(top = 15.dp).height(48.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent), shape = RoundedCornerShape(8.dp)) {
-                            Text("▶  WATCH CLIP", color = White, fontWeight = FontWeight.Bold)
+
+    val context = LocalContext.current
+    val pagerState = rememberPagerState(pageCount = { clips.size })
+    val activeClip = clips.getOrNull(pagerState.currentPage) ?: clips.first()
+    val shortsPlayer = remember(context) {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+            playWhenReady = true
+            volume = 1f
+        }
+    }
+
+    DisposableEffect(shortsPlayer) {
+        onDispose {
+            shortsPlayer.playWhenReady = false
+            shortsPlayer.release()
+        }
+    }
+
+    LaunchedEffect(activeClip.id, activeClip.video) {
+        val video = activeClip.video
+        shortsPlayer.stop()
+        shortsPlayer.clearMediaItems()
+        if (!video.isNullOrBlank()) {
+            shortsPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(video)))
+            shortsPlayer.prepare()
+            shortsPlayer.playWhenReady = true
+        }
+    }
+
+    VerticalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxSize().background(Color.Black),
+        beyondViewportPageCount = 1,
+        key = { index -> clips[index].id }
+    ) { page ->
+        val clip = clips[page]
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            if (page == pagerState.currentPage && !clip.video.isNullOrBlank()) {
+                AndroidView(
+                    factory = { viewContext ->
+                        PlayerView(viewContext).apply {
+                            useController = false
+                            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                            setKeepContentOnPlayerReset(true)
+                            this.player = shortsPlayer
                         }
-                        Text("Swipe up for the next clip", color = Color(0xFFD0D0D0), fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp))
-                    }
+                    },
+                    update = { view ->
+                        if (view.player !== shortsPlayer) view.player = shortsPlayer
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                AsyncImage(
+                    model = clip.poster,
+                    contentDescription = clip.title,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0f to Color(0x33000000),
+                        0.42f to Color.Transparent,
+                        1f to Color(0xDD000000)
+                    )
+                )
+            )
+
+            Row(
+                Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 15.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.oaflix_logo),
+                    contentDescription = "OAFLIX",
+                    modifier = Modifier.size(25.dp).alpha(0.96f)
+                )
+                Text("SHORTS", color = White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.5.sp, modifier = Modifier.padding(start = 8.dp))
+            }
+
+            ShortEngagementControls(
+                api,
+                clip,
+                Modifier.align(Alignment.CenterEnd).padding(end = 10.dp)
+            )
+
+            Column(
+                Modifier.align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 78.dp, bottom = 25.dp)
+            ) {
+                Text(clip.title, color = White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
+                clip.synopsis?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = Color(0xFFE7E7E7), fontSize = 12.sp, lineHeight = 17.sp,
+                        maxLines = 3, modifier = Modifier.padding(top = 6.dp))
                 }
+                Text("OAFLIX  •  SHORTS", color = Color(0xFFD4D4D4), fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 9.dp))
+            }
+
+            if (page != pagerState.currentPage) {
+                Box(Modifier.fillMaxSize().background(Color(0x22000000)))
             }
         }
     }
@@ -2269,12 +2361,22 @@ private fun ShortEngagementControls(api: OaflixApi, clip: Movie, modifier: Modif
             Text(if (liked) "♥" else "♡", color = if (liked) Accent else White, fontSize = 31.sp, fontWeight = FontWeight.Bold)
             Text(if (loading) "…" else likeCount.toString(), color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable {
+            commentsOpen = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { api.shortComments(clip.id) } }
+                result.onSuccess { comments = it }.onFailure { message = it.message ?: "Couldn't load comments." }
+            }
+        }.padding(5.dp)) {
+            Text("●", color = White, fontSize = 24.sp)
+            Text("Comments", color = White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        }
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(enabled = !shareBusy && !clip.video.isNullOrBlank()) {
             shareBusy = true
             scope.launch {
                 try {
                     val source = Uri.parse(clip.video)
-                    val output = withContext(Dispatchers.IO) { ShortsWatermarkShare.export(context, source) }
+                    val output = ShortsWatermarkShare.export(context, source)
                     val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", output)
                     val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                         type = "video/mp4"
@@ -2285,6 +2387,7 @@ private fun ShortEngagementControls(api: OaflixApi, clip: Movie, modifier: Modif
                     context.startActivity(android.content.Intent.createChooser(sendIntent, "Share OAFLIX Short"))
                 } catch (error: Exception) {
                     message = error.message ?: "Could not prepare this Short for sharing."
+                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
                 } finally {
                     shareBusy = false
                 }
@@ -2292,16 +2395,6 @@ private fun ShortEngagementControls(api: OaflixApi, clip: Movie, modifier: Modif
         }.padding(5.dp)) {
             Text("↗", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Text(if (shareBusy) "Preparing…" else "Share", color = White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable {
-            commentsOpen = true
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { runCatching { api.shortComments(clip.id) } }
-                result.onSuccess { comments = it }.onFailure { message = it.message ?: "Couldn't load comments." }
-            }
-        }.padding(5.dp)) {
-            Text("●", color = White, fontSize = 24.sp)
-            Text("Comments", color = White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         }
         if (message.isNotBlank()) Text("!", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
