@@ -28,9 +28,11 @@ class ViewerPlaybackPolicyTest {
 
     @Test fun countdownTracksFeaturePositionAndDisappearsAfterRewind() {
         assertNull(ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 68_000L))
-        assertNull(ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 77_999L))
+        assertNull(ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 72_999L))
+        assertEquals(10, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 73_000L))
+        assertEquals(10, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 73_001L))
+        assertEquals(6, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 77_001L))
         assertEquals(5, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 78_000L))
-        assertEquals(5, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 78_001L))
         assertEquals(5, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 78_001L))
         assertEquals(4, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 79_000L))
         assertEquals(3, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 80_000L))
@@ -38,9 +40,24 @@ class ViewerPlaybackPolicyTest {
         assertEquals(1, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 82_000L))
         assertEquals(1, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 82_999L))
         assertEquals(0, ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 83_000L))
-        assertNull(ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 77_999L))
+        assertNull(ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 72_999L))
         assertNull(ViewerPlaybackPolicy.nextHintSeconds(feature, 83_000L, 10_000L))
         assertNull(ViewerPlaybackPolicy.nextHintSeconds(feature, -1L, 0L))
+    }
+
+    @Test fun openingSkipUsesCorrectMediaItemAndEmbeddedRange() {
+        fun skip(id: String, at: Long) = ViewerPlaybackPolicy.skip(id, at, 90_000L, 15, 30, 0, 15)
+        assertNull(skip(intro, 5_000L))
+        assertNull(skip(ViewerPlaybackPolicy.TRAILER, 5_000L))
+        assertEquals(ViewerPlaybackPolicy.Skip(ViewerPlaybackPolicy.Opening.RECAP, null), skip(ViewerPlaybackPolicy.RECAP, 2_000L))
+        assertEquals(ViewerPlaybackPolicy.Skip(ViewerPlaybackPolicy.Opening.INTRO, null), skip(creator, 2_000L))
+        assertEquals(ViewerPlaybackPolicy.Skip(ViewerPlaybackPolicy.Opening.RECAP, 15_000L), skip(feature, 0L))
+        assertEquals(ViewerPlaybackPolicy.Skip(ViewerPlaybackPolicy.Opening.INTRO, 30_000L), skip(feature, 15_000L))
+        assertNull(skip(feature, 30_000L))
+        assertNull(ViewerPlaybackPolicy.skip(feature, 0L, 1000L, 0, 20, null, null))
+        assertNull(ViewerPlaybackPolicy.skip(feature, 0L, 90_000L, 10, 5, null, null))
+        assertTrue(ViewerPlaybackPolicy.isResumeItem(ViewerPlaybackPolicy.RECAP))
+        assertNull(ViewerPlaybackPolicy.nextHintSeconds(ViewerPlaybackPolicy.RECAP, 5000L, 4999L))
     }
 
     @Test fun savedFeaturePositionSkipsIntro() {
