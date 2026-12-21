@@ -19,6 +19,10 @@ import android.Manifest
 import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.content.FileProvider
+import android.content.Intent
+import android.content.ClipData
+import android.widget.Toast
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.NotificationCompat
@@ -318,6 +322,7 @@ class MainActivity : ComponentActivity() {
             var shortCommentsLoading by remember { mutableStateOf(false) }
             var shortCommentsBusy by remember { mutableStateOf(false) }
             var shortCommentsMessage by remember { mutableStateOf("") }
+            var shortShareBusy by remember { mutableStateOf(false) }
             var reminderIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             var viewedIds by remember { mutableStateOf<List<String>>(emptyList()) }
             var watchPositions by remember { mutableStateOf(api.localWatchPositions()) }
@@ -1283,6 +1288,54 @@ class MainActivity : ComponentActivity() {
                             },
                             viewerUserId = guideAccountId,
                             isLiked = currentMovie.id in likedIds,
+                            sharingShort = shortShareBusy,
+                            onShareShort = {
+                                if (!shortShareBusy) {
+                                    shortShareBusy = true
+                                    Toast.makeText(this@MainActivity, "Preparing your OAFLIX-branded Short…", Toast.LENGTH_SHORT).show()
+                                    lifecycleScope.launch {
+                                        try {
+                                            val source = withContext(Dispatchers.IO) { api.offlineVideoUrl(currentMovie) }
+                                            val brandedFile = ShortVideoWatermarker.export(this@MainActivity, Uri.parse(source))
+                                            val contentUri = FileProvider.getUriForFile(this@MainActivity,
+                                                "${packageName}.fileprovider", brandedFile)
+                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "video/mp4"
+                                                putExtra(Intent.EXTRA_STREAM, contentUri)
+                                                clipData = ClipData.newUri(contentResolver, "OAFLIX Short", contentUri)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            startActivity(Intent.createChooser(shareIntent, "Share OAFLIX Short"))
+                                        } catch (e: Exception) {
+                                            Toast.makeText(this@MainActivity, e.message ?: "Could not prepare branded video.", Toast.LENGTH_LONG).show()
+                                        } finally { shortShareBusy = false }
+                                    }
+                                }
+                            },
+                            sharingShort = shortShareBusy,
+                            onShareShort = {
+                                if (!shortShareBusy) {
+                                    shortShareBusy = true
+                                    Toast.makeText(this@MainActivity, "Preparing your OAFLIX-branded Short…", Toast.LENGTH_SHORT).show()
+                                    lifecycleScope.launch {
+                                        try {
+                                            val source = withContext(Dispatchers.IO) { api.offlineVideoUrl(currentMovie) }
+                                            val brandedFile = ShortVideoWatermarker.export(this@MainActivity, Uri.parse(source))
+                                            val contentUri = FileProvider.getUriForFile(this@MainActivity,
+                                                "${packageName}.fileprovider", brandedFile)
+                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "video/mp4"
+                                                putExtra(Intent.EXTRA_STREAM, contentUri)
+                                                clipData = ClipData.newUri(contentResolver, "OAFLIX Short", contentUri)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            startActivity(Intent.createChooser(shareIntent, "Share OAFLIX Short"))
+                                        } catch (e: Exception) {
+                                            Toast.makeText(this@MainActivity, e.message ?: "Could not prepare branded video.", Toast.LENGTH_LONG).show()
+                                        } finally { shortShareBusy = false }
+                                    }
+                                }
+                            },
                             onLike = {
                                 val next = currentMovie.id !in likedIds
                                 lifecycleScope.launch {
@@ -2898,6 +2951,7 @@ private fun FullscreenPlayerScreen(
     onBack: () -> Unit, onNext: () -> Unit,
     isShort: Boolean, hasNextShort: Boolean, onNextShort: () -> Unit,
     viewerUserId: String, isLiked: Boolean, onLike: () -> Unit,
+    sharingShort: Boolean, onShareShort: () -> Unit,
     comments: List<ShortComment>, commentsLoading: Boolean, commentsBusy: Boolean, commentsMessage: String,
     onLoadComments: () -> Unit, onPostComment: (String) -> Unit, onDeleteComment: (ShortComment) -> Unit,
     isPlayingIntro: Boolean, onSkipIntro: (Int) -> Unit
@@ -3112,6 +3166,15 @@ private fun FullscreenPlayerScreen(
                     ) { Text("💬", fontSize = 23.sp) }
                     Text(if (comments.isEmpty()) "Comment" else comments.size.toString(),
                         color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 4.dp))
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(50.dp).clip(CircleShape)
+                            .background(Color(0xAA111111)).clickable(onClick = onShareShort),
+                        contentAlignment = Alignment.Center
+                    ) { Text(if (sharingShort) "…" else "↗", color = Color.White, fontSize = 27.sp) }
+                    Text(if (sharingShort) "Preparing" else "Share", color = Color.White, fontSize = 10.sp,
                         modifier = Modifier.padding(top = 4.dp))
                 }
             }
