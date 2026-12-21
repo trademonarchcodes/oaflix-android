@@ -154,7 +154,18 @@ data class Movie(
     val contentType: String = "movie", val parentContentId: String? = null,
     val seasonNumber: Int? = null, val episodeNumber: Int? = null,
     val partNumber: Int? = null, val episodeTitle: String? = null, val isAvailable: Boolean = true, val releaseDate: String? = null,
-    val isTrailerAvailable: Boolean = isAvailable
+    val isTrailerAvailable: Boolean = isAvailable,
+    val likesCount: Long = 0L
+)
+
+data class ShortComment(
+    val id: String,
+    val movieId: String,
+    val userId: String,
+    val authorName: String,
+    val authorAvatarUrl: String?,
+    val body: String,
+    val createdAt: String
 )
 
 data class PlaybackRendition(val label: String, val height: Int, val path: String, val default: Boolean = false)
@@ -304,6 +315,10 @@ class MainActivity : ComponentActivity() {
             var notice by remember { mutableStateOf("") }
             var movies by remember { mutableStateOf<List<Movie>>(emptyList()) }
             var likedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var shortComments by remember { mutableStateOf<List<ShortComment>>(emptyList()) }
+            var shortCommentsLoading by remember { mutableStateOf(false) }
+            var shortCommentsBusy by remember { mutableStateOf(false) }
+            var shortCommentsMessage by remember { mutableStateOf("") }
             var reminderIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             var viewedIds by remember { mutableStateOf<List<String>>(emptyList()) }
             var watchPositions by remember { mutableStateOf(api.localWatchPositions()) }
@@ -610,8 +625,9 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(selected?.id) {
                 if (selected != null) featureMessage = ""
                 playingTrailer = false
-                playingBrandIntro = selected?.brandIntroVideoPath?.isNotBlank() == true
-                playingIntro = selected?.brandIntroVideoPath.isNullOrBlank() && selected?.introVideoPath?.isNotBlank() == true
+                val isShortClip = selected?.contentType == "short_clip"
+                playingBrandIntro = !isShortClip && selected?.brandIntroVideoPath?.isNotBlank() == true
+                playingIntro = !isShortClip && selected?.brandIntroVideoPath.isNullOrBlank() && selected?.introVideoPath?.isNotBlank() == true
                 subtitleSelection = "auto"
                 audioSelection = null
                 playbackSpeed = 1f
@@ -735,6 +751,13 @@ class MainActivity : ComponentActivity() {
             }
 
             val playbackQuality = playerQuality
+            // The catalogue API orders published content by created_at descending, so the
+            // next item in this list is the next older Short. New uploads stay at the top.
+            val shortClips = movies.filter { it.contentType == "short_clip" && it.isAvailable }
+            val nextShortClip = selected?.takeIf { it.contentType == "short_clip" }?.let { current ->
+                val currentIndex = shortClips.indexOfFirst { it.id == current.id }
+                if (currentIndex >= 0) shortClips.getOrNull(currentIndex + 1) else shortClips.firstOrNull()
+            }
             val nextPlayableContent = selected?.let { current -> when (current.contentType) {
                 "movie" -> movies.filter { it.contentType == "movie_part" && it.parentContentId == current.id && it.isAvailable }.sortedBy { it.partNumber ?: 0 }.firstOrNull()
                 "episode" -> movies.filter { it.contentType == "episode" && it.parentContentId == current.parentContentId && it.isAvailable }
@@ -831,8 +854,9 @@ class MainActivity : ComponentActivity() {
                                 ?: featurePath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) }
                                 ?: movie.video
                         }
-                        val brand = if (!playingTrailer) movie.brandIntroVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
-                        val creator = if (!playingTrailer) movie.introVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
+                        val isShortClip = movie.contentType == "short_clip"
+                        val brand = if (!playingTrailer && !isShortClip) movie.brandIntroVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
+                        val creator = if (!playingTrailer && !isShortClip) movie.introVideoPath?.takeIf { it.isNotBlank() }?.let { api.signedMediaUrl(it) } else null
                         // An unavailable caption must not prevent the main video from playing.
                         val subtitle = subtitleTrack?.path?.takeIf { it.isNotBlank() }?.let { path ->
                             runCatching { api.signedMediaUrl(path) }.getOrNull()
@@ -1129,13 +1153,13 @@ class MainActivity : ComponentActivity() {
                 activePlayer?.addListener(listener)
                 onDispose { activePlayer?.removeListener(listener) }
             }
-            DisposableEffect(isPlayerOpen) {
+            DisposableEffect(isPlayerOpen, selected?.contentType) {
                 isFullscreenPlaybackActive = isPlayerOpen
                 if (isPlayerOpen) {
-                    // Protect every playback screen, including loading, intros, trailers,
-                    // offline playback, controls and picture-in-picture.
+                    // Movies and episodes remain landscape; short clips stay in portrait.
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_SECURE)
-                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    requestedOrientation = if (selected?.contentType == "short_clip")
+                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                     WindowInsetsControllerCompat(window, window.decorView).apply {
                         hide(WindowInsetsCompat.Type.systemBars())
                         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -1251,6 +1275,69 @@ class MainActivity : ComponentActivity() {
                             onNext = {
                                 if (selected?.id == currentMovie.id && !playingTrailer)
                                     nextPlayableContent?.let { resumeRequested = false; selected = it; playingTrailer = false }
+                            },
+                            isShort = currentMovie.contentType == "short_clip",
+                            hasNextShort = nextShortClip != null,
+                            viewerUserId = guideAccountId,
+                            isLiked = currentMovie.id in likedIds,
+                            likeCount = currentMovie.likesCount,
+                            onLike = {
+                                val next = currentMovie.id !in likedIds
+                                lifecycleScope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { api.setMovieLiked(currentMovie.id, next) }
+                                        likedIds = if (next) likedIds + currentMovie.id else likedIds - currentMovie.id
+                                        movies = movies.map { item ->
+                                            if (item.id == currentMovie.id) item.copy(likesCount = (item.likesCount + if (next) 1 else -1).coerceAtLeast(0L)) else item
+                                        }
+                                    } catch (e: Exception) { shortCommentsMessage = e.message ?: "Could not update your like." }
+                                }
+                            },
+                            comments = shortComments.filter { it.movieId == currentMovie.id },
+                            commentsLoading = shortCommentsLoading,
+                            commentsBusy = shortCommentsBusy,
+                            commentsMessage = shortCommentsMessage,
+                            onLoadComments = {
+                                if (!shortCommentsLoading) {
+                                    shortCommentsLoading = true
+                                    shortCommentsMessage = ""
+                                    lifecycleScope.launch {
+                                        try {
+                                            shortComments = withContext(Dispatchers.IO) { api.shortComments(currentMovie.id) }
+                                        } catch (e: Exception) {
+                                            shortCommentsMessage = e.message ?: "Could not load comments."
+                                        } finally { shortCommentsLoading = false }
+                                    }
+                                }
+                            },
+                            onPostComment = { body ->
+                                if (!shortCommentsBusy) {
+                                    shortCommentsBusy = true
+                                    shortCommentsMessage = ""
+                                    lifecycleScope.launch {
+                                        try {
+                                            withContext(Dispatchers.IO) {
+                                                api.postShortComment(currentMovie.id, body, profileName, profileAvatar)
+                                            }
+                                            shortComments = withContext(Dispatchers.IO) { api.shortComments(currentMovie.id) }
+                                            shortCommentsMessage = "Comment posted."
+                                        } catch (e: Exception) {
+                                            shortCommentsMessage = e.message ?: "Could not post your comment."
+                                        } finally { shortCommentsBusy = false }
+                                    }
+                                }
+                            },
+                            onDeleteComment = { comment ->
+                                lifecycleScope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { api.deleteShortComment(comment.id) }
+                                        shortComments = shortComments.filterNot { it.id == comment.id }
+                                    } catch (e: Exception) { shortCommentsMessage = e.message ?: "Could not delete comment." }
+                                }
+                            },
+                            onNextShort = {
+                                if (selected?.id == currentMovie.id && currentMovie.contentType == "short_clip")
+                                    nextShortClip?.let { resumeRequested = false; selected = it; playingTrailer = false; playingBrandIntro = false; playingIntro = false }
                             },
                             isPlayingIntro = playingIntro,
                             onSkipIntro = { end ->
@@ -2798,6 +2885,7 @@ private fun probeVideoDuration(context: android.content.Context, source: String)
     finally { runCatching { retriever.release() } }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FullscreenPlayerScreen(
     movie: Movie, player: ExoPlayer?, probedDurations: Map<String, Long>, quality: String, onQuality: (String) -> Unit,
@@ -2808,7 +2896,12 @@ private fun FullscreenPlayerScreen(
     playbackMessage: String, preparingPlayback: Boolean, onRetryPlayback: () -> Unit,
     locked: Boolean, onLock: () -> Unit,
     brightness: Float, onBrightness: (Float) -> Unit, volume: Float, onVolume: (Float) -> Unit,
-    onBack: () -> Unit, onNext: () -> Unit, isPlayingIntro: Boolean, onSkipIntro: (Int) -> Unit
+    onBack: () -> Unit, onNext: () -> Unit,
+    isShort: Boolean, hasNextShort: Boolean, onNextShort: () -> Unit,
+    viewerUserId: String, isLiked: Boolean, likeCount: Long, onLike: () -> Unit,
+    comments: List<ShortComment>, commentsLoading: Boolean, commentsBusy: Boolean, commentsMessage: String,
+    onLoadComments: () -> Unit, onPostComment: (String) -> Unit, onDeleteComment: (ShortComment) -> Unit,
+    isPlayingIntro: Boolean, onSkipIntro: (Int) -> Unit
 ) {
     val guide = currentViewerWalkthrough()
     var guideSeeking by remember(player) { mutableStateOf(false) }
@@ -2882,6 +2975,7 @@ private fun FullscreenPlayerScreen(
     }
     val showLoadingSpinner = playbackMessage.isBlank() && (preparingPlayback || mediaLoading)
     val latestOnNext by rememberUpdatedState(onNext)
+    val latestOnNextShort by rememberUpdatedState(onNextShort)
     val gestureContext = LocalContext.current
     val latestPlayer by rememberUpdatedState(player)
     val latestBrightness by rememberUpdatedState(brightness)
@@ -2908,6 +3002,14 @@ private fun FullscreenPlayerScreen(
                     if (seekRelative(p, 5_000L)) seekFeedback = "+5 SECONDS"
                 }
                 return true
+            }
+            override fun onFling(first: MotionEvent?, current: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (isShort && !latestLocked && first != null &&
+                    first.y - current.y > gestureViewHeight * 0.16f && velocityY < -450f) {
+                    latestOnNextShort()
+                    return true
+                }
+                return false
             }
             override fun onScroll(first: MotionEvent?, current: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
                 if (latestLocked || first == null || gestureViewHeight <= 0) return latestLocked
@@ -2983,6 +3085,117 @@ private fun FullscreenPlayerScreen(
             view.post { gestureViewWidth = view.width; gestureViewHeight = view.height }
             view.setOnTouchListener { _, event -> if (latestLocked) true else gestureDetector.onTouchEvent(event) }
         })
+        if (isShort && !locked) {
+            Text(
+                if (hasNextShort) "SWIPE UP FOR NEXT SHORT" else "YOU'RE ALL CAUGHT UP",
+                color = Color.White.copy(alpha = 0.88f), fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp)
+                    .clip(RoundedCornerShape(20.dp)).background(Color(0x99000000))
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
+            )
+        }
+        var showShortComments by remember(movie.id) { mutableStateOf(false) }
+        var shortCommentDraft by remember(movie.id) { mutableStateOf("") }
+        LaunchedEffect(showShortComments, movie.id) {
+            if (showShortComments && isShort) onLoadComments()
+        }
+        if (isShort && !locked) {
+            Column(
+                Modifier.align(Alignment.CenterEnd).padding(end = 13.dp).offset(y = (-8).dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(22.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(50.dp).clip(CircleShape)
+                            .background(Color(0xAA111111)).clickable(onClick = onLike),
+                        contentAlignment = Alignment.Center
+                    ) { Text(if (isLiked) "♥" else "♡", color = if (isLiked) Accent else Color.White, fontSize = 31.sp) }
+                    Text(if (likeCount > 999) String.format(java.util.Locale.ROOT, "%.1fK", likeCount / 1000.0) else likeCount.toString(),
+                        color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 4.dp))
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(50.dp).clip(CircleShape)
+                            .background(Color(0xAA111111)).clickable { showShortComments = true },
+                        contentAlignment = Alignment.Center
+                    ) { Text("💬", fontSize = 23.sp) }
+                    Text(if (comments.isEmpty()) "Comment" else comments.size.toString(),
+                        color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+        if (showShortComments && isShort) {
+            ModalBottomSheet(
+                onDismissRequest = { showShortComments = false },
+                containerColor = Color(0xFF151515),
+                contentColor = Color.White
+            ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 20.dp)) {
+                    Text("Comments", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                    Text(movie.title, color = Muted, fontSize = 11.sp, maxLines = 1,
+                        modifier = Modifier.padding(top = 3.dp, bottom = 12.dp))
+                    if (commentsLoading) {
+                        Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Accent)
+                        }
+                    } else if (comments.isEmpty()) {
+                        Text("Be the first to comment on this Short.", color = Muted, fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 22.dp))
+                    } else {
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                            items(comments, key = { it.id }) { comment ->
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                    Box(Modifier.size(34.dp).clip(CircleShape).background(Panel), contentAlignment = Alignment.Center) {
+                                        if (!comment.authorAvatarUrl.isNullOrBlank()) {
+                                            AsyncImage(model = comment.authorAvatarUrl, contentDescription = null,
+                                                modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                                        } else Text(comment.authorName.take(1).uppercase(), color = White, fontWeight = FontWeight.Bold)
+                                    }
+                                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                        Text(comment.authorName, color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text(comment.body, color = Color(0xFFE0E0E0), fontSize = 13.sp, lineHeight = 18.sp,
+                                            modifier = Modifier.padding(top = 3.dp))
+                                        Text(runCatching { java.time.OffsetDateTime.parse(comment.createdAt).toLocalDateTime().toString().replace('T',' ').take(16) }.getOrDefault(""),
+                                            color = Muted, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
+                                    }
+                                    if (comment.userId.isNotBlank() && comment.userId == viewerUserId) {
+                                        Text("DELETE", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.clickable { onDeleteComment(comment) }.padding(5.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (commentsMessage.isNotBlank()) Text(commentsMessage, color = if (commentsMessage == "Comment posted.") Color(0xFF79D99A) else Accent,
+                        fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = shortCommentDraft, onValueChange = { shortCommentDraft = it.take(1000) },
+                            modifier = Modifier.weight(1f), placeholder = { Text("Add a comment…", color = Muted) },
+                            maxLines = 4, colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                                focusedBorderColor = Accent, unfocusedBorderColor = Color(0xFF555555),
+                                cursorColor = Accent
+                            )
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val draft = shortCommentDraft.trim()
+                                if (draft.isNotBlank()) { onPostComment(draft); shortCommentDraft = "" }
+                            },
+                            enabled = !commentsBusy && shortCommentDraft.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                        ) { Text(if (commentsBusy) "…" else "POST", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+        }
         if (player != null) {
             Image(
                 painter = painterResource(R.drawable.oaflix_logo),
