@@ -2,6 +2,7 @@ package com.devlyon.oaflix
 
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.toArgb
 import android.os.Bundle
 import android.content.pm.ActivityInfo
@@ -46,6 +47,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -78,6 +80,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -2207,6 +2211,7 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
     }
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { clips.size })
     val activeClip = clips.getOrNull(pagerState.currentPage) ?: clips.first()
     val shortsPlayer = remember(context) {
@@ -2215,6 +2220,18 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
             playWhenReady = true
             volume = 1f
         }
+    }
+    var playbackPositionMs by remember(activeClip.id) { mutableLongStateOf(0L) }
+    var durationMs by remember(activeClip.id) { mutableLongStateOf(0L) }
+    var trackerVisible by remember(activeClip.id) { mutableStateOf(false) }
+    var trackerPulse by remember(activeClip.id) { mutableIntStateOf(0) }
+    val screenTapLikes = remember(activeClip.id) { mutableIntStateOf(0) }
+    var heartPulse by remember(activeClip.id) { mutableIntStateOf(0) }
+    val heartScale = remember(activeClip.id) { Animatable(0f) }
+
+    fun revealProgressTracker() {
+        trackerVisible = true
+        trackerPulse++
     }
 
     DisposableEffect(shortsPlayer) {
@@ -2228,10 +2245,38 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
         val video = activeClip.video
         shortsPlayer.stop()
         shortsPlayer.clearMediaItems()
+        playbackPositionMs = 0L
+        durationMs = 0L
         if (!video.isNullOrBlank()) {
             shortsPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(video)))
             shortsPlayer.prepare()
             shortsPlayer.playWhenReady = true
+        }
+    }
+
+    LaunchedEffect(activeClip.id, shortsPlayer) {
+        while (true) {
+            val duration = shortsPlayer.duration
+            durationMs = duration.takeIf { it > 0L } ?: 0L
+            playbackPositionMs = shortsPlayer.currentPosition.coerceAtLeast(0L)
+            delay(180)
+        }
+    }
+
+    LaunchedEffect(trackerPulse) {
+        if (trackerPulse > 0) {
+            trackerVisible = true
+            delay(2300)
+            trackerVisible = false
+        }
+    }
+
+    LaunchedEffect(heartPulse) {
+        if (heartPulse > 0) {
+            heartScale.snapTo(0.35f)
+            heartScale.animateTo(1.18f, tween(150))
+            delay(90)
+            heartScale.animateTo(0f, tween(190))
         }
     }
 
@@ -2278,6 +2323,51 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
                 )
             )
 
+            if (page == pagerState.currentPage) {
+                Box(
+                    Modifier.fillMaxSize().pointerInput(activeClip.id) {
+                        detectTapGestures { offset ->
+                            val trackerAndCaptionZone = 76.dp.toPx()
+                            val actionRailZone = 82.dp.toPx()
+                            if (offset.y < size.height - trackerAndCaptionZone &&
+                                offset.x < size.width - actionRailZone) {
+                                revealProgressTracker()
+                                heartPulse++
+                                screenTapLikes.intValue++
+                                val tappedClipId = activeClip.id
+                                val tapState = screenTapLikes
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching { api.recordShortTapLike(tappedClipId) }
+                                    }
+                                    if (result.isFailure) {
+                                        tapState.intValue = (tapState.intValue - 1).coerceAtLeast(0)
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            result.exceptionOrNull()?.message ?: "Couldn't add this like. Try again.",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                )
+                if (heartScale.value > 0.01f) {
+                    Text(
+                        "♥",
+                        color = Color.White,
+                        fontSize = 82.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.align(Alignment.Center).graphicsLayer {
+                            scaleX = heartScale.value
+                            scaleY = heartScale.value
+                            alpha = (heartScale.value / 0.8f).coerceIn(0f, 1f)
+                        }
+                    )
+                }
+            }
+
             Row(
                 Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 15.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -2292,15 +2382,16 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
             }
 
             ShortEngagementControls(
-                api,
-                clip,
-                Modifier.align(Alignment.CenterEnd).padding(end = 10.dp)
+                api = api,
+                clip = clip,
+                tapLikeCount = if (page == pagerState.currentPage) screenTapLikes.intValue else 0,
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp)
             )
 
             Column(
                 Modifier.align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 78.dp, bottom = 25.dp)
+                    .padding(start = 16.dp, end = 78.dp, bottom = 38.dp)
             ) {
                 Text(clip.title, color = White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
                 clip.synopsis?.takeIf { it.isNotBlank() }?.let {
@@ -2311,6 +2402,19 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
                     fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 9.dp))
             }
 
+            if (page == pagerState.currentPage) {
+                ShortVideoProgressTracker(
+                    player = shortsPlayer,
+                    positionMs = playbackPositionMs,
+                    durationMs = durationMs,
+                    visible = trackerVisible,
+                    onInteraction = { revealProgressTracker() },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 3.dp)
+                )
+            }
+
             if (page != pagerState.currentPage) {
                 Box(Modifier.fillMaxSize().background(Color(0x22000000)))
             }
@@ -2319,7 +2423,63 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
 }
 
 @Composable
-private fun ShortEngagementControls(api: OaflixApi, clip: Movie, modifier: Modifier = Modifier) {
+private fun ShortVideoProgressTracker(
+    player: ExoPlayer,
+    positionMs: Long,
+    durationMs: Long,
+    visible: Boolean,
+    onInteraction: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var widthPx by remember { mutableFloatStateOf(0f) }
+    val fraction = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val seekToPosition: (Float) -> Unit = { x ->
+        if (widthPx > 0f && durationMs > 0L) {
+            val ratio = (x / widthPx).coerceIn(0f, 1f)
+            player.seekTo((durationMs.toDouble() * ratio).toLong())
+        }
+        onInteraction()
+    }
+
+    Box(
+        modifier = modifier
+            .height(24.dp)
+            .onSizeChanged { widthPx = it.width.toFloat() }
+            .pointerInput(durationMs, widthPx) {
+                detectTapGestures { offset -> seekToPosition(offset.x) }
+            }
+            .pointerInput(durationMs, widthPx) {
+                detectDragGestures(
+                    onDragStart = { seekToPosition(it.x) },
+                    onDrag = { change, _ ->
+                        seekToPosition(change.position.x)
+                        change.consume()
+                    },
+                    onDragEnd = { onInteraction() }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(2.dp)
+                .background(Color.White.copy(alpha = 0.42f))
+                .alpha(if (visible) 1f else 0f)
+        )
+        Box(
+            Modifier.fillMaxWidth(fraction).height(2.dp)
+                .background(Color.White)
+                .alpha(if (visible) 1f else 0f)
+        )
+    }
+}
+
+@Composable
+private fun ShortEngagementControls(
+    api: OaflixApi,
+    clip: Movie,
+    tapLikeCount: Int,
+    modifier: Modifier = Modifier
+) {
     val scope = rememberCoroutineScope()
     var likeCount by remember(clip.id) { mutableLongStateOf(0L) }
     var liked by remember(clip.id) { mutableStateOf(false) }
@@ -2359,7 +2519,7 @@ private fun ShortEngagementControls(api: OaflixApi, clip: Movie, modifier: Modif
             }
         }.padding(5.dp)) {
             Text(if (liked) "♥" else "♡", color = if (liked) Accent else White, fontSize = 31.sp, fontWeight = FontWeight.Bold)
-            Text(if (loading) "…" else likeCount.toString(), color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(if (loading) "…" else (likeCount + tapLikeCount).toString(), color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable {
             commentsOpen = true
