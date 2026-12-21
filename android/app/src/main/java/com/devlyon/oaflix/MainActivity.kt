@@ -2361,6 +2361,16 @@ private fun ShortEngagementControls(api: OaflixApi, clip: Movie, modifier: Modif
             Text(if (liked) "♥" else "♡", color = if (liked) Accent else White, fontSize = 31.sp, fontWeight = FontWeight.Bold)
             Text(if (loading) "…" else likeCount.toString(), color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable {
+            commentsOpen = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { api.shortComments(clip.id) } }
+                result.onSuccess { comments = it }.onFailure { message = it.message ?: "Couldn't load comments." }
+            }
+        }.padding(5.dp)) {
+            Text("●", color = White, fontSize = 24.sp)
+            Text("Comments", color = White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        }
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(enabled = !shareBusy && !clip.video.isNullOrBlank()) {
             shareBusy = true
             scope.launch {
@@ -2385,16 +2395,6 @@ private fun ShortEngagementControls(api: OaflixApi, clip: Movie, modifier: Modif
         }.padding(5.dp)) {
             Text("↗", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Text(if (shareBusy) "Preparing…" else "Share", color = White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable {
-            commentsOpen = true
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { runCatching { api.shortComments(clip.id) } }
-                result.onSuccess { comments = it }.onFailure { message = it.message ?: "Couldn't load comments." }
-            }
-        }.padding(5.dp)) {
-            Text("●", color = White, fontSize = 24.sp)
-            Text("Comments", color = White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         }
         if (message.isNotBlank()) Text("!", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
