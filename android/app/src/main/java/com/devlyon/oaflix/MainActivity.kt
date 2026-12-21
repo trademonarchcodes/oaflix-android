@@ -157,6 +157,16 @@ data class Movie(
     val isTrailerAvailable: Boolean = isAvailable
 )
 
+data class ShortComment(
+    val id: String,
+    val movieId: String,
+    val userId: String,
+    val authorName: String,
+    val authorAvatarUrl: String?,
+    val body: String,
+    val createdAt: String
+)
+
 data class PlaybackRendition(val label: String, val height: Int, val path: String, val default: Boolean = false)
 data class ViewerSubtitle(val label: String, val language: String, val path: String)
 data class ViewerAudioTrack(val label: String, val language: String, val path: String)
@@ -304,6 +314,10 @@ class MainActivity : ComponentActivity() {
             var notice by remember { mutableStateOf("") }
             var movies by remember { mutableStateOf<List<Movie>>(emptyList()) }
             var likedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var shortComments by remember { mutableStateOf<List<ShortComment>>(emptyList()) }
+            var shortCommentsLoading by remember { mutableStateOf(false) }
+            var shortCommentsBusy by remember { mutableStateOf(false) }
+            var shortCommentsMessage by remember { mutableStateOf("") }
             var reminderIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             var viewedIds by remember { mutableStateOf<List<String>>(emptyList()) }
             var watchPositions by remember { mutableStateOf(api.localWatchPositions()) }
@@ -1266,6 +1280,63 @@ class MainActivity : ComponentActivity() {
                             onNextShort = {
                                 if (selected?.id == currentMovie.id && currentMovie.contentType == "short_clip")
                                     nextShortClip?.let { resumeRequested = false; selected = it; playingTrailer = false; playingBrandIntro = false; playingIntro = false }
+                            },
+                            viewerUserId = guideAccountId,
+                            isLiked = currentMovie.id in likedIds,
+                            onLike = {
+                                val next = currentMovie.id !in likedIds
+                                lifecycleScope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { api.setMovieLiked(currentMovie.id, next) }
+                                        likedIds = if (next) likedIds + currentMovie.id else likedIds - currentMovie.id
+                                    } catch (e: Exception) {
+                                        shortCommentsMessage = e.message ?: "Could not update your like."
+                                    }
+                                }
+                            },
+                            comments = shortComments.filter { it.movieId == currentMovie.id },
+                            commentsLoading = shortCommentsLoading,
+                            commentsBusy = shortCommentsBusy,
+                            commentsMessage = shortCommentsMessage,
+                            onLoadComments = {
+                                if (!shortCommentsLoading) {
+                                    shortCommentsLoading = true
+                                    shortCommentsMessage = ""
+                                    lifecycleScope.launch {
+                                        try {
+                                            shortComments = withContext(Dispatchers.IO) { api.shortComments(currentMovie.id) }
+                                        } catch (e: Exception) {
+                                            shortCommentsMessage = e.message ?: "Could not load comments."
+                                        } finally { shortCommentsLoading = false }
+                                    }
+                                }
+                            },
+                            onPostComment = { body ->
+                                if (!shortCommentsBusy) {
+                                    shortCommentsBusy = true
+                                    shortCommentsMessage = ""
+                                    lifecycleScope.launch {
+                                        try {
+                                            withContext(Dispatchers.IO) {
+                                                api.postShortComment(currentMovie.id, body, profileName, profileAvatar)
+                                            }
+                                            shortComments = withContext(Dispatchers.IO) { api.shortComments(currentMovie.id) }
+                                            shortCommentsMessage = "Comment posted."
+                                        } catch (e: Exception) {
+                                            shortCommentsMessage = e.message ?: "Could not post your comment."
+                                        } finally { shortCommentsBusy = false }
+                                    }
+                                }
+                            },
+                            onDeleteComment = { comment ->
+                                lifecycleScope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { api.deleteShortComment(comment.id) }
+                                        shortComments = shortComments.filterNot { it.id == comment.id }
+                                    } catch (e: Exception) {
+                                        shortCommentsMessage = e.message ?: "Could not delete comment."
+                                    }
+                                }
                             },
                             isPlayingIntro = playingIntro,
                             onSkipIntro = { end ->
@@ -2825,6 +2896,9 @@ private fun FullscreenPlayerScreen(
     brightness: Float, onBrightness: (Float) -> Unit, volume: Float, onVolume: (Float) -> Unit,
     onBack: () -> Unit, onNext: () -> Unit,
     isShort: Boolean, hasNextShort: Boolean, onNextShort: () -> Unit,
+    viewerUserId: String, isLiked: Boolean, onLike: () -> Unit,
+    comments: List<ShortComment>, commentsLoading: Boolean, commentsBusy: Boolean, commentsMessage: String,
+    onLoadComments: () -> Unit, onPostComment: (String) -> Unit, onDeleteComment: (ShortComment) -> Unit,
     isPlayingIntro: Boolean, onSkipIntro: (Int) -> Unit
 ) {
     val guide = currentViewerWalkthrough()
@@ -3009,6 +3083,107 @@ private fun FullscreenPlayerScreen(
             view.post { gestureViewWidth = view.width; gestureViewHeight = view.height }
             view.setOnTouchListener { _, event -> if (latestLocked) true else gestureDetector.onTouchEvent(event) }
         })
+        var showShortComments by remember(movie.id) { mutableStateOf(false) }
+        var shortCommentDraft by remember(movie.id) { mutableStateOf("") }
+        LaunchedEffect(showShortComments, movie.id) {
+            if (showShortComments && isShort) onLoadComments()
+        }
+        if (isShort && !locked) {
+            Column(
+                Modifier.align(Alignment.CenterEnd).padding(end = 13.dp).offset(y = (-8).dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(22.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(50.dp).clip(CircleShape)
+                            .background(Color(0xAA111111)).clickable(onClick = onLike),
+                        contentAlignment = Alignment.Center
+                    ) { Text(if (isLiked) "♥" else "♡", color = if (isLiked) Accent else Color.White, fontSize = 31.sp) }
+                    Text(if (isLiked) "Liked" else "Like", color = Color.White, fontSize = 10.sp,
+                        modifier = Modifier.padding(top = 4.dp))
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(50.dp).clip(CircleShape)
+                            .background(Color(0xAA111111)).clickable { showShortComments = true },
+                        contentAlignment = Alignment.Center
+                    ) { Text("💬", fontSize = 23.sp) }
+                    Text(if (comments.isEmpty()) "Comment" else comments.size.toString(),
+                        color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+        if (showShortComments && isShort) {
+            ModalBottomSheet(
+                onDismissRequest = { showShortComments = false },
+                containerColor = Color(0xFF151515),
+                contentColor = Color.White
+            ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 20.dp)) {
+                    Text("Comments", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                    Text(movie.title, color = Muted, fontSize = 11.sp, maxLines = 1,
+                        modifier = Modifier.padding(top = 3.dp, bottom = 12.dp))
+                    if (commentsLoading) {
+                        Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Accent)
+                        }
+                    } else if (comments.isEmpty()) {
+                        Text("Be the first to comment on this Short.", color = Muted, fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 22.dp))
+                    } else {
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                            items(comments, key = { it.id }) { comment ->
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                    Box(Modifier.size(34.dp).clip(CircleShape).background(Panel), contentAlignment = Alignment.Center) {
+                                        if (!comment.authorAvatarUrl.isNullOrBlank()) {
+                                            AsyncImage(model = comment.authorAvatarUrl, contentDescription = null,
+                                                modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                                        } else Text(comment.authorName.take(1).uppercase(), color = White, fontWeight = FontWeight.Bold)
+                                    }
+                                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                        Text(comment.authorName, color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text(comment.body, color = Color(0xFFE0E0E0), fontSize = 13.sp, lineHeight = 18.sp,
+                                            modifier = Modifier.padding(top = 3.dp))
+                                        Text(runCatching { java.time.OffsetDateTime.parse(comment.createdAt).toLocalDateTime().toString().replace('T',' ').take(16) }.getOrDefault(""),
+                                            color = Muted, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp))
+                                    }
+                                    if (comment.userId.isNotBlank() && comment.userId == viewerUserId) {
+                                        Text("DELETE", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.clickable { onDeleteComment(comment) }.padding(5.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (commentsMessage.isNotBlank()) Text(commentsMessage,
+                        color = if (commentsMessage == "Comment posted.") Color(0xFF79D99A) else Accent,
+                        fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = shortCommentDraft, onValueChange = { shortCommentDraft = it.take(1000) },
+                            modifier = Modifier.weight(1f), placeholder = { Text("Add a comment…", color = Muted) },
+                            maxLines = 4, colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                                focusedBorderColor = Accent, unfocusedBorderColor = Color(0xFF555555),
+                                cursorColor = Accent
+                            )
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val draft = shortCommentDraft.trim()
+                                if (draft.isNotBlank()) { onPostComment(draft); shortCommentDraft = "" }
+                            },
+                            enabled = !commentsBusy && shortCommentDraft.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                        ) { Text(if (commentsBusy) "…" else "POST", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+        }
         if (isShort && !locked) {
             Text(
                 if (hasNextShort) "SWIPE UP FOR NEXT SHORT" else "YOU'RE ALL CAUGHT UP",
