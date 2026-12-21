@@ -2226,6 +2226,7 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
     var trackerVisible by remember(activeClip.id) { mutableStateOf(false) }
     var trackerPulse by remember(activeClip.id) { mutableIntStateOf(0) }
     val screenTapLikes = remember(activeClip.id) { mutableIntStateOf(0) }
+    var ownerTapLikesEnabled by remember { mutableStateOf(false) }
     var heartPulse by remember(activeClip.id) { mutableIntStateOf(0) }
     val heartScale = remember(activeClip.id) { Animatable(0f) }
 
@@ -2238,6 +2239,12 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
         onDispose {
             shortsPlayer.playWhenReady = false
             shortsPlayer.release()
+        }
+    }
+
+    LaunchedEffect(api) {
+        ownerTapLikesEnabled = withContext(Dispatchers.IO) {
+            runCatching { api.currentUserEmail().equals("trademonarchofficial@gmail.com", ignoreCase = true) }.getOrDefault(false)
         }
     }
 
@@ -2332,21 +2339,23 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
                             if (offset.y < size.height - trackerAndCaptionZone &&
                                 offset.x < size.width - actionRailZone) {
                                 revealProgressTracker()
-                                heartPulse++
-                                screenTapLikes.intValue++
-                                val tappedClipId = activeClip.id
-                                val tapState = screenTapLikes
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        runCatching { api.recordShortTapLike(tappedClipId) }
-                                    }
-                                    if (result.isFailure) {
-                                        tapState.intValue = (tapState.intValue - 1).coerceAtLeast(0)
-                                        android.widget.Toast.makeText(
-                                            context,
-                                            result.exceptionOrNull()?.message ?: "Couldn't add this like. Try again.",
-                                            android.widget.Toast.LENGTH_SHORT
-                                        ).show()
+                                if (ownerTapLikesEnabled) {
+                                    heartPulse++
+                                    screenTapLikes.intValue++
+                                    val tappedClipId = activeClip.id
+                                    val tapState = screenTapLikes
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching { api.recordShortTapLike(tappedClipId) }
+                                        }
+                                        if (result.isFailure) {
+                                            tapState.intValue = (tapState.intValue - 1).coerceAtLeast(0)
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                result.exceptionOrNull()?.message ?: "Couldn't add this like. Try again.",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
                                     }
                                 }
                             }

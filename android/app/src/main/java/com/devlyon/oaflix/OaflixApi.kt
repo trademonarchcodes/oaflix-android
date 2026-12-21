@@ -412,6 +412,10 @@ class OaflixApi(context: Context) {
     }
 
     fun recordShortTapLike(movieId: String) {
+        val email = currentUserEmail()
+        if (!email.equals("trademonarchofficial@gmail.com", ignoreCase = true)) {
+            throw IOException("Repeated-tap likes are only enabled for the OAFLIX owner account.")
+        }
         val token = validAccessToken()
         val userId = currentUserId(token)
         val body = gson.toJson(mapOf("movie_id" to movieId, "user_id" to userId))
