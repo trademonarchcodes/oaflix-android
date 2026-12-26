@@ -1,5 +1,6 @@
 package com.devlyon.oaflix
 
+import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
 import com.google.gson.Gson
@@ -29,6 +30,7 @@ data class OfflineEntry(
  */
 class OfflineDownloadManager(context: Context) {
     private val app = context.applicationContext
+    private val legacyManager = app.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     private val prefs = app.getSharedPreferences("oaflix_offline", Context.MODE_PRIVATE)
     private val gson = Gson()
     private val type = object : TypeToken<List<OfflineEntry>>() {}.type
@@ -203,6 +205,20 @@ class OfflineDownloadManager(context: Context) {
         val updated = entries.map { entry ->
             val paths = entry.assetPaths.orEmpty()
             val privatePath = entry.filePath.startsWith(root.absolutePath)
+            if (!privatePath && paths.isEmpty()) {
+                // Retire old DownloadManager records and remove their old app-external
+                // media files. New downloads are always stored in private internal files.
+                runCatching { legacyManager.remove(entry.downloadId) }
+                runCatching { File(entry.filePath).delete() }
+                val replacementPath = File(File(root, safeName(entry.movie.id)), "feature.mp4").absolutePath
+                return@map entry.copy(
+                    filePath = replacementPath,
+                    status = "Needs re-download",
+                    progress = 0,
+                    progressKnown = true,
+                    error = "This older download was stored outside OAFLIX. Download it again to save it privately."
+                )
+            }
             when {
                 entry.status == "Ready" -> {
                     val complete = paths.isNotEmpty() &&
