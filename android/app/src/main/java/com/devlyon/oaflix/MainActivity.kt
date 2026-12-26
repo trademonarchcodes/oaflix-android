@@ -1376,7 +1376,13 @@ class MainActivity : ComponentActivity() {
                                                     val uri = withContext(Dispatchers.IO) { offlineManager.localUri(entry.movie.id) }
                                                     if (uri != null) {
                                                         offlineUris = offlineUris + (entry.movie.id to uri)
+                                                        resumeRequested = false
+                                                        playingTrailer = false
                                                         selected = entry.movie
+                                                        featureMessage = ""
+                                                        isPlayerOpen = true
+                                                    } else {
+                                                        featureMessage = "This download is no longer available. Refresh Downloads and download the title again."
                                                     }
                                                 }
                                             },
