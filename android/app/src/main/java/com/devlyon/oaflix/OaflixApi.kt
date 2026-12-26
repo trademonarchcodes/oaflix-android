@@ -568,9 +568,19 @@ class OaflixApi(context: Context) {
 
     internal fun preparePlaybackUrls(movie: Movie, trailer: Boolean, featurePath: String?, offlineUrl: String?,
                                      subtitlePath: String?): ViewerPlaybackUrls {
+        // Offline downloads currently contain the main feature only. Never request
+        // authenticated signed URLs for remote openings/subtitles during local playback.
+        if (!trailer && !offlineUrl.isNullOrBlank()) {
+            return ViewerPlaybackUrls(
+                feature = offlineUrl,
+                openings = ViewerOpeningUrls(),
+                subtitle = null
+            )
+        }
+
         fun signed(path: String?): String? = path?.takeIf { it.isNotBlank() }?.let { signedMediaUrl(it) }
         fun optional(path: String?): String? = runCatching { signed(path) }.getOrNull()
-        val feature = if (trailer) signed(featurePath) ?: movie.trailer else offlineUrl ?: signed(featurePath) ?: movie.video
+        val feature = if (trailer) signed(featurePath) ?: movie.trailer else signed(featurePath) ?: movie.video
         val openings = if (trailer || movie.contentType == "short_clip") ViewerOpeningUrls() else
             ViewerOpeningUrls(signed(movie.brandIntroVideoPath), optional(movie.recapVideoPath), optional(movie.introVideoPath))
         return ViewerPlaybackUrls(feature, openings, optional(subtitlePath))
