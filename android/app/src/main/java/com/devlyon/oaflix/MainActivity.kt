@@ -329,8 +329,8 @@ class MainActivity : ComponentActivity() {
                 startingDownloads = startingDownloads + target.id
                 lifecycleScope.launch {
                     try {
-                        val url = withContext(Dispatchers.IO) { api.offlineVideoUrl(target) }
-                        featureMessage = withContext(Dispatchers.IO) { offlineManager.enqueue(target, url) }
+                        val assets = withContext(Dispatchers.IO) { api.offlineAssetUrls(target) }
+                        featureMessage = withContext(Dispatchers.IO) { offlineManager.enqueue(target, assets) }
                         offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
@@ -833,8 +833,24 @@ class MainActivity : ComponentActivity() {
                 val featurePath = if (playingTrailer) movie.trailerPath else selectedAudioTrack?.path ?: rendition?.path ?: movie.videoPath
                 val subtitleTrack = ViewerSubtitlePolicy.choose(movie.subtitles, subtitleSelection, java.util.Locale.getDefault().language, trailerMode)
                 try {
+                    val offlineReady = !trailerMode && offlineUris[movie.id] != null
+                    val selectedOfflineAudio = if (offlineReady) selectedAudioTrack?.path?.let {
+                        offlineManager.assetUri(movie.id, "audio:$it")?.toString()
+                    } else null
+                    val offlineFeature = selectedOfflineAudio ?: offlineUris[movie.id]?.toString()
+                    val offlineOpenings = if (offlineReady) ViewerOpeningUrls(
+                        brand = offlineManager.assetUri(movie.id, "brand")?.toString(),
+                        recap = offlineManager.assetUri(movie.id, "recap")?.toString(),
+                        intro = offlineManager.assetUri(movie.id, "intro")?.toString()
+                    ) else null
+                    val offlineSubtitle = if (offlineReady) subtitleTrack?.let {
+                        offlineManager.assetUri(movie.id, "subtitle:${it.path}")?.toString()
+                    } else null
                     val urls = withContext(Dispatchers.IO) {
-                        api.preparePlaybackUrls(movie, trailerMode, featurePath, offlineUris[movie.id]?.toString(), subtitleTrack?.path)
+                        api.preparePlaybackUrls(
+                            movie, trailerMode, featurePath, offlineFeature, subtitleTrack?.path,
+                            offlineOpenings, offlineSubtitle
+                        )
                     }
                     if (selected?.id == movie.id && playingTrailer == trailerMode) {
                         resolvedPlaybackUrl = urls.feature
