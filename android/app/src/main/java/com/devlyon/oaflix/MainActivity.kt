@@ -322,6 +322,22 @@ class MainActivity : ComponentActivity() {
             var offlineUris by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
             var featureMessage by remember { mutableStateOf("") }
             val offlineManager = remember { OfflineDownloadManager(this@MainActivity) }
+            // Load the private offline library before any account/network work.
+            LaunchedEffect(Unit) {
+                val entries = withContext(Dispatchers.IO) { offlineManager.list() }
+                offlineEntries = entries
+                offlineUris = entries.filter { it.status == "Ready" }
+                    .mapNotNull { entry ->
+                        withContext(Dispatchers.IO) { offlineManager.localUri(entry.movie.id) }
+                            ?.let { entry.movie.id to it }
+                    }.toMap()
+                if (!api.hasSession() && entries.any { it.status == "Ready" }) selectedTab = "Downloads"
+            }
+            LaunchedEffect(signedIn, offlineEntries) {
+                if (!signedIn && offlineEntries.any { it.status == "Ready" } && selectedTab != "Downloads") {
+                    selectedTab = "Downloads"
+                }
+            }
             var startingDownloads by remember { mutableStateOf<Set<String>>(emptySet()) }
             fun downloadTitle(target: Movie) {
                 if (!MovieDetailPolicy.canPlayFeature(target) || target.id in startingDownloads ||
@@ -645,8 +661,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(signedIn) {
-                if (!signedIn) return@LaunchedEffect
+            LaunchedEffect(Unit) {
                 while (true) {
                     val entries = withContext(Dispatchers.IO) { offlineManager.list() }
                     offlineEntries = entries
@@ -663,8 +678,8 @@ class MainActivity : ComponentActivity() {
                     delay(15_000)
                 }
             }
-            LaunchedEffect(selectedTab, selected?.id, isPlayerOpen, signedIn) {
-                if (signedIn && (selectedTab == "Downloads" || (selected != null && !isPlayerOpen))) {
+            LaunchedEffect(selectedTab, selected?.id, isPlayerOpen) {
+                if (selectedTab == "Downloads" || (selected != null && !isPlayerOpen)) {
                     while (true) {
                         offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
                         offlineUris = offlineEntries.filter { it.status == "Ready" }
@@ -734,7 +749,7 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     busy = false
-                    selectedTab = "Home"
+                    selectedTab = if (offlineEntries.any { it.status == "Ready" }) "Downloads" else "Home"
                 }
             }
 
@@ -1165,7 +1180,7 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = Ink) {
                     if (showLaunchIntro) {
                         LoginRevealScreen()
-                    } else if (!signedIn) {
+                    } else if (!signedIn && offlineEntries.none { it.status == "Ready" }) {
                         AuthScreen(
                             email = email, onEmail = { email = it },
                             password = password, onPassword = { password = it },
@@ -3649,7 +3664,7 @@ private fun DownloadsScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Downloads", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Available offline for seven days after completion.", color = Muted, fontSize = 11.sp)
+                Text("Saved privately on this device. Available without an internet connection.", color = Muted, fontSize = 11.sp)
             }
             TextButton(onClick = onRefresh) { Text("REFRESH", color = Cyan) }
         }
@@ -3661,7 +3676,7 @@ private fun DownloadsScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(entry.movie.title, fontWeight = FontWeight.Bold, maxLines = 2)
-                        Text(if (entry.status == "Ready") "READY • EXPIRES IN 7 DAYS" else "${entry.status} • ${entry.progress}%", color = Cyan, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                        Text(if (entry.status == "Ready") "READY • SAVED IN OAFLIX" else "${entry.status} • ${entry.progress}%", color = Cyan, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
                         if (entry.status != "Ready") {
                             if (entry.progress > 0) LinearProgressIndicator(progress = { entry.progress / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
                             else LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
