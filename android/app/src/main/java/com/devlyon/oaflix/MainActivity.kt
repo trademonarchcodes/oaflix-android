@@ -320,6 +320,7 @@ class MainActivity : ComponentActivity() {
             var watchProgressLoaded by remember { mutableStateOf(false) }
             var offlineEntries by remember { mutableStateOf<List<OfflineEntry>>(emptyList()) }
             var offlineUris by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
+            var offlineOnlyMode by remember { mutableStateOf(false) }
             var featureMessage by remember { mutableStateOf("") }
             val offlineManager = remember { OfflineDownloadManager(this@MainActivity) }
             // Load the private offline library before any account/network work.
@@ -333,8 +334,20 @@ class MainActivity : ComponentActivity() {
                     }.toMap()
                 if (!api.hasSession() && entries.any { it.status == "Ready" }) selectedTab = "Downloads"
             }
-            LaunchedEffect(signedIn, offlineEntries) {
-                if (!signedIn && offlineEntries.any { it.status == "Ready" } && selectedTab != "Downloads") {
+            LaunchedEffect(Unit) {
+                val connectivity = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                while (true) {
+                    val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+                    val online = capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                        capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    val hasLocalTitles = offlineEntries.any { it.status == "Ready" }
+                    offlineOnlyMode = !online && hasLocalTitles
+                    if (offlineOnlyMode && selectedTab != "Downloads") selectedTab = "Downloads"
+                    delay(3000)
+                }
+            }
+            LaunchedEffect(offlineOnlyMode, selectedTab, offlineEntries) {
+                if (offlineOnlyMode && offlineEntries.any { it.status == "Ready" } && selectedTab != "Downloads") {
                     selectedTab = "Downloads"
                 }
             }
@@ -661,7 +674,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(Unit) {
+            LaunchedEffect(signedIn) {
                 while (true) {
                     val entries = withContext(Dispatchers.IO) { offlineManager.list() }
                     offlineEntries = entries
@@ -670,7 +683,7 @@ class MainActivity : ComponentActivity() {
                             withContext(Dispatchers.IO) { offlineManager.localUri(entry.movie.id) }
                                 ?.let { entry.movie.id to it }
                         }.toMap()
-                    entries.filter { it.status == "Ready" }.forEach { entry ->
+                    if (signedIn) entries.filter { it.status == "Ready" }.forEach { entry ->
                         withContext(Dispatchers.IO) {
                             runCatching { api.recordMovieDownload(entry.movie.id, entry.downloadId) }
                         }
@@ -743,7 +756,14 @@ class MainActivity : ComponentActivity() {
                                 }
                         }
                     } catch (e: Exception) {
-                        error = e.message ?: "Could not load your OAFLIX account."
+                        val hasLocalTitles = offlineEntries.any { it.status == "Ready" }
+                        if (hasLocalTitles) {
+                            offlineOnlyMode = true
+                            selectedTab = "Downloads"
+                            error = ""
+                        } else {
+                            error = e.message ?: "Could not load your OAFLIX account."
+                        }
                         if (!api.hasSession()) signedIn = false
                         busy = false
                     }
