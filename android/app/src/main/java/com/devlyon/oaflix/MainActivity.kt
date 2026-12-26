@@ -323,34 +323,6 @@ class MainActivity : ComponentActivity() {
             var offlineOnlyMode by remember { mutableStateOf(false) }
             var featureMessage by remember { mutableStateOf("") }
             val offlineManager = remember { OfflineDownloadManager(this@MainActivity) }
-            // Load the private offline library before any account/network work.
-            LaunchedEffect(Unit) {
-                val entries = withContext(Dispatchers.IO) { offlineManager.list() }
-                offlineEntries = entries
-                offlineUris = entries.filter { it.status == "Ready" }
-                    .mapNotNull { entry ->
-                        withContext(Dispatchers.IO) { offlineManager.localUri(entry.movie.id) }
-                            ?.let { entry.movie.id to it }
-                    }.toMap()
-                if (!api.hasSession() && entries.any { it.status == "Ready" }) selectedTab = "Downloads"
-            }
-            LaunchedEffect(Unit) {
-                val connectivity = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-                while (true) {
-                    val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
-                    val online = capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
-                        capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                    val hasLocalTitles = offlineEntries.any { it.status == "Ready" }
-                    offlineOnlyMode = !online && hasLocalTitles
-                    if (offlineOnlyMode && selectedTab != "Downloads") selectedTab = "Downloads"
-                    delay(3000)
-                }
-            }
-            LaunchedEffect(offlineOnlyMode, selectedTab, offlineEntries) {
-                if (offlineOnlyMode && offlineEntries.any { it.status == "Ready" } && selectedTab != "Downloads") {
-                    selectedTab = "Downloads"
-                }
-            }
             var startingDownloads by remember { mutableStateOf<Set<String>>(emptySet()) }
             fun downloadTitle(target: Movie) {
                 if (!MovieDetailPolicy.canPlayFeature(target) || target.id in startingDownloads ||
@@ -408,6 +380,34 @@ class MainActivity : ComponentActivity() {
             var query by remember { mutableStateOf("") }
             var discoverGenre by remember { mutableStateOf<String?>(null) }
             var selectedTab by remember { mutableStateOf("Home") }
+            // Load the private offline library before any account/network work.
+            LaunchedEffect(Unit) {
+                val entries = withContext(Dispatchers.IO) { offlineManager.list() }
+                offlineEntries = entries
+                offlineUris = entries.filter { it.status == "Ready" }
+                    .mapNotNull { entry ->
+                        withContext(Dispatchers.IO) { offlineManager.localUri(entry.movie.id) }
+                            ?.let { entry.movie.id to it }
+                    }.toMap()
+                if (!api.hasSession() && entries.any { it.status == "Ready" }) selectedTab = "Downloads"
+            }
+            LaunchedEffect(Unit) {
+                val connectivity = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                while (true) {
+                    val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+                    val online = capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                        capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    val hasLocalTitles = offlineEntries.any { it.status == "Ready" }
+                    offlineOnlyMode = !online && hasLocalTitles
+                    if (offlineOnlyMode && selectedTab != "Downloads") selectedTab = "Downloads"
+                    delay(3000)
+                }
+            }
+            LaunchedEffect(offlineOnlyMode, selectedTab, offlineEntries) {
+                if (offlineOnlyMode && offlineEntries.any { it.status == "Ready" } && selectedTab != "Downloads") {
+                    selectedTab = "Downloads"
+                }
+            }
             var walkthroughRevision by remember { mutableIntStateOf(0) }
             val walkthrough = remember(signedIn, guideAccountId) {
                 if (signedIn && guideAccountId.isNotBlank())
