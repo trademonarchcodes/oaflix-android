@@ -19,7 +19,7 @@ data class OfflineEntry(
     val status: String = "Queued",
     val progress: Int = 0,
     val progressKnown: Boolean = false,
-    val assetPaths: Map<String, String> = emptyMap(),
+    val assetPaths: Map<String, String>? = emptyMap(),
     val error: String? = null
 )
 
@@ -201,15 +201,24 @@ class OfflineDownloadManager(context: Context) {
     fun list(): List<OfflineEntry> {
         val entries = read()
         val updated = entries.map { entry ->
-            if (entry.status == "Ready") {
-                val complete = entry.assetPaths.isNotEmpty() &&
-                    entry.assetPaths.values.all { path -> File(path).isFile && File(path).length() > 0L } &&
-                    entry.assetPaths.containsKey("feature")
-                if (!complete) entry.copy(status = "Needs re-download", progress = 0, progressKnown = true)
-                else entry
-            } else if (entry.assetPaths.isEmpty() && entry.status != "Downloading" && entry.status != "Queued") {
-                entry.copy(status = "Needs re-download", progress = 0, progressKnown = true)
-            } else entry
+            val paths = entry.assetPaths.orEmpty()
+            val privatePath = entry.filePath.startsWith(root.absolutePath)
+            when {
+                entry.status == "Ready" -> {
+                    val complete = paths.isNotEmpty() &&
+                        paths.values.all { path -> File(path).isFile && File(path).length() > 0L } &&
+                        paths.containsKey("feature")
+                    if (!complete) entry.copy(status = "Needs re-download", progress = 0, progressKnown = true)
+                    else entry
+                }
+                !privatePath && paths.isEmpty() ->
+                    entry.copy(status = "Needs re-download", progress = 0, progressKnown = true,
+                        error = "This older download was stored outside OAFLIX. Download it again to save it privately.")
+                privatePath && entry.status == "Downloading" && paths.isEmpty() ->
+                    entry.copy(status = "Interrupted — remove and retry", progress = 0, progressKnown = true,
+                        error = "The download was interrupted before its complete package was saved.")
+                else -> entry
+            }
         }
         if (updated != entries) write(updated)
         return updated
@@ -218,7 +227,7 @@ class OfflineDownloadManager(context: Context) {
     @Synchronized
     fun localUri(movieId: String): Uri? {
         val entry = list().firstOrNull { it.movie.id == movieId && it.status == "Ready" } ?: return null
-        val path = entry.assetPaths["feature"] ?: return null
+        val path = entry.assetPaths?.get("feature") ?: return null
         val file = File(path)
         return if (file.isFile && file.length() > 0L) Uri.fromFile(file) else null
     }
@@ -226,7 +235,7 @@ class OfflineDownloadManager(context: Context) {
     @Synchronized
     fun assetUri(movieId: String, key: String): Uri? {
         val entry = list().firstOrNull { it.movie.id == movieId && it.status == "Ready" } ?: return null
-        val file = entry.assetPaths[key]?.let(::File) ?: return null
+        val file = entry.assetPaths?.get(key)?.let(::File) ?: return null
         return if (file.isFile && file.length() > 0L) Uri.fromFile(file) else null
     }
 
