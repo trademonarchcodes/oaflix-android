@@ -320,6 +320,7 @@ class MainActivity : ComponentActivity() {
             var watchProgressLoaded by remember { mutableStateOf(false) }
             var offlineEntries by remember { mutableStateOf<List<OfflineEntry>>(emptyList()) }
             var offlineUris by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
+            var offlineOnlyMode by remember { mutableStateOf(false) }
             var featureMessage by remember { mutableStateOf("") }
             val offlineManager = remember { OfflineDownloadManager(this@MainActivity) }
             var startingDownloads by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -329,8 +330,8 @@ class MainActivity : ComponentActivity() {
                 startingDownloads = startingDownloads + target.id
                 lifecycleScope.launch {
                     try {
-                        val url = withContext(Dispatchers.IO) { api.offlineVideoUrl(target) }
-                        featureMessage = withContext(Dispatchers.IO) { offlineManager.enqueue(target, url) }
+                        val assets = withContext(Dispatchers.IO) { api.offlineAssetUrls(target) }
+                        featureMessage = withContext(Dispatchers.IO) { offlineManager.enqueue(target, assets) }
                         offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
@@ -379,6 +380,34 @@ class MainActivity : ComponentActivity() {
             var query by remember { mutableStateOf("") }
             var discoverGenre by remember { mutableStateOf<String?>(null) }
             var selectedTab by remember { mutableStateOf("Home") }
+            // Load the private offline library before any account/network work.
+            LaunchedEffect(Unit) {
+                val entries = withContext(Dispatchers.IO) { offlineManager.list() }
+                offlineEntries = entries
+                offlineUris = entries.filter { it.status == "Ready" }
+                    .mapNotNull { entry ->
+                        withContext(Dispatchers.IO) { offlineManager.localUri(entry.movie.id) }
+                            ?.let { entry.movie.id to it }
+                    }.toMap()
+                if (!api.hasSession() && entries.any { it.status == "Ready" }) selectedTab = "Downloads"
+            }
+            LaunchedEffect(Unit) {
+                val connectivity = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                while (true) {
+                    val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+                    val online = capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                        capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    val hasLocalTitles = offlineEntries.any { it.status == "Ready" }
+                    offlineOnlyMode = !online && hasLocalTitles
+                    if (offlineOnlyMode && selectedTab != "Downloads") selectedTab = "Downloads"
+                    delay(3000)
+                }
+            }
+            LaunchedEffect(offlineOnlyMode, selectedTab, offlineEntries) {
+                if (offlineOnlyMode && offlineEntries.any { it.status == "Ready" } && selectedTab != "Downloads") {
+                    selectedTab = "Downloads"
+                }
+            }
             var walkthroughRevision by remember { mutableIntStateOf(0) }
             val walkthrough = remember(signedIn, guideAccountId) {
                 if (signedIn && guideAccountId.isNotBlank())
@@ -646,7 +675,6 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(signedIn) {
-                if (!signedIn) return@LaunchedEffect
                 while (true) {
                     val entries = withContext(Dispatchers.IO) { offlineManager.list() }
                     offlineEntries = entries
@@ -655,7 +683,7 @@ class MainActivity : ComponentActivity() {
                             withContext(Dispatchers.IO) { offlineManager.localUri(entry.movie.id) }
                                 ?.let { entry.movie.id to it }
                         }.toMap()
-                    entries.filter { it.status == "Ready" }.forEach { entry ->
+                    if (signedIn) entries.filter { it.status == "Ready" }.forEach { entry ->
                         withContext(Dispatchers.IO) {
                             runCatching { api.recordMovieDownload(entry.movie.id, entry.downloadId) }
                         }
@@ -663,8 +691,8 @@ class MainActivity : ComponentActivity() {
                     delay(15_000)
                 }
             }
-            LaunchedEffect(selectedTab, selected?.id, isPlayerOpen, signedIn) {
-                if (signedIn && (selectedTab == "Downloads" || (selected != null && !isPlayerOpen))) {
+            LaunchedEffect(selectedTab, selected?.id, isPlayerOpen) {
+                if (selectedTab == "Downloads" || (selected != null && !isPlayerOpen)) {
                     while (true) {
                         offlineEntries = withContext(Dispatchers.IO) { offlineManager.list() }
                         offlineUris = offlineEntries.filter { it.status == "Ready" }
@@ -728,13 +756,20 @@ class MainActivity : ComponentActivity() {
                                 }
                         }
                     } catch (e: Exception) {
-                        error = e.message ?: "Could not load your OAFLIX account."
+                        val hasLocalTitles = offlineEntries.any { it.status == "Ready" }
+                        if (hasLocalTitles) {
+                            offlineOnlyMode = true
+                            selectedTab = "Downloads"
+                            error = ""
+                        } else {
+                            error = e.message ?: "Could not load your OAFLIX account."
+                        }
                         if (!api.hasSession()) signedIn = false
                         busy = false
                     }
                 } else {
                     busy = false
-                    selectedTab = "Home"
+                    selectedTab = if (offlineEntries.any { it.status == "Ready" }) "Downloads" else "Home"
                 }
             }
 
@@ -833,8 +868,24 @@ class MainActivity : ComponentActivity() {
                 val featurePath = if (playingTrailer) movie.trailerPath else selectedAudioTrack?.path ?: rendition?.path ?: movie.videoPath
                 val subtitleTrack = ViewerSubtitlePolicy.choose(movie.subtitles, subtitleSelection, java.util.Locale.getDefault().language, trailerMode)
                 try {
+                    val offlineReady = !trailerMode && offlineUris[movie.id] != null
+                    val selectedOfflineAudio = if (offlineReady) selectedAudioTrack?.path?.let {
+                        offlineManager.assetUri(movie.id, "audio:$it")?.toString()
+                    } else null
+                    val offlineFeature = selectedOfflineAudio ?: offlineUris[movie.id]?.toString()
+                    val offlineOpenings = if (offlineReady) ViewerOpeningUrls(
+                        brand = offlineManager.assetUri(movie.id, "brand")?.toString(),
+                        recap = offlineManager.assetUri(movie.id, "recap")?.toString(),
+                        intro = offlineManager.assetUri(movie.id, "intro")?.toString()
+                    ) else null
+                    val offlineSubtitle = if (offlineReady) subtitleTrack?.let {
+                        offlineManager.assetUri(movie.id, "subtitle:${it.path}")?.toString()
+                    } else null
                     val urls = withContext(Dispatchers.IO) {
-                        api.preparePlaybackUrls(movie, trailerMode, featurePath, offlineUris[movie.id]?.toString(), subtitleTrack?.path)
+                        api.preparePlaybackUrls(
+                            movie, trailerMode, featurePath, offlineFeature, subtitleTrack?.path,
+                            offlineOpenings, offlineSubtitle
+                        )
                     }
                     if (selected?.id == movie.id && playingTrailer == trailerMode) {
                         resolvedPlaybackUrl = urls.feature
@@ -1149,7 +1200,7 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = Ink) {
                     if (showLaunchIntro) {
                         LoginRevealScreen()
-                    } else if (!signedIn) {
+                    } else if (!signedIn && offlineEntries.none { it.status == "Ready" }) {
                         AuthScreen(
                             email = email, onEmail = { email = it },
                             password = password, onPassword = { password = it },
@@ -1376,7 +1427,13 @@ class MainActivity : ComponentActivity() {
                                                     val uri = withContext(Dispatchers.IO) { offlineManager.localUri(entry.movie.id) }
                                                     if (uri != null) {
                                                         offlineUris = offlineUris + (entry.movie.id to uri)
+                                                        resumeRequested = false
+                                                        playingTrailer = false
                                                         selected = entry.movie
+                                                        featureMessage = ""
+                                                        isPlayerOpen = true
+                                                    } else {
+                                                        featureMessage = "This download is no longer available. Refresh Downloads and download the title again."
                                                     }
                                                 }
                                             },
@@ -3627,7 +3684,7 @@ private fun DownloadsScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Downloads", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Available offline for seven days after completion.", color = Muted, fontSize = 11.sp)
+                Text("Saved privately on this device. Available without an internet connection.", color = Muted, fontSize = 11.sp)
             }
             TextButton(onClick = onRefresh) { Text("REFRESH", color = Cyan) }
         }
@@ -3639,7 +3696,7 @@ private fun DownloadsScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(entry.movie.title, fontWeight = FontWeight.Bold, maxLines = 2)
-                        Text(if (entry.status == "Ready") "READY • EXPIRES IN 7 DAYS" else "${entry.status} • ${entry.progress}%", color = Cyan, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                        Text(if (entry.status == "Ready") "READY • SAVED IN OAFLIX" else "${entry.status} • ${entry.progress}%", color = Cyan, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
                         if (entry.status != "Ready") {
                             if (entry.progress > 0) LinearProgressIndicator(progress = { entry.progress / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
                             else LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)

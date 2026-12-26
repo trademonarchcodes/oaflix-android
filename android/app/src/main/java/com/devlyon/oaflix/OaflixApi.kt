@@ -567,19 +567,51 @@ class OaflixApi(context: Context) {
     }
 
     internal fun preparePlaybackUrls(movie: Movie, trailer: Boolean, featurePath: String?, offlineUrl: String?,
-                                     subtitlePath: String?): ViewerPlaybackUrls {
+                                     subtitlePath: String?, offlineOpenings: ViewerOpeningUrls? = null,
+                                     offlineSubtitle: String? = null): ViewerPlaybackUrls {
+        // A complete offline package is entirely local: do not refresh auth or sign
+        // any URL while the device is disconnected or the account session has expired.
+        if (!trailer && !offlineUrl.isNullOrBlank()) {
+            return ViewerPlaybackUrls(
+                feature = offlineUrl,
+                openings = offlineOpenings ?: ViewerOpeningUrls(),
+                subtitle = offlineSubtitle
+            )
+        }
+
         fun signed(path: String?): String? = path?.takeIf { it.isNotBlank() }?.let { signedMediaUrl(it) }
         fun optional(path: String?): String? = runCatching { signed(path) }.getOrNull()
-        val feature = if (trailer) signed(featurePath) ?: movie.trailer else offlineUrl ?: signed(featurePath) ?: movie.video
+        val feature = if (trailer) signed(featurePath) ?: movie.trailer else signed(featurePath) ?: movie.video
         val openings = if (trailer || movie.contentType == "short_clip") ViewerOpeningUrls() else
             ViewerOpeningUrls(signed(movie.brandIntroVideoPath), optional(movie.recapVideoPath), optional(movie.introVideoPath))
         return ViewerPlaybackUrls(feature, openings, optional(subtitlePath))
     }
 
-    fun offlineVideoUrl(movie: Movie): String {
-        val path = movie.playbackSources.maxByOrNull { it.height }?.path?.takeIf { it.isNotBlank() } ?: movie.videoPath
-        return if (!path.isNullOrBlank()) signedStorageUrl(path, validAccessToken(), 604800)
-        else movie.video ?: throw IOException("This title is not available to download yet.")
+    fun offlineAssetUrls(movie: Movie): Map<String, String> {
+        val featurePath = movie.playbackSources.maxByOrNull { it.height }?.path
+            ?.takeIf { it.isNotBlank() } ?: movie.videoPath
+        val pathKeys = linkedMapOf<String, String>()
+        featurePath?.takeIf { it.isNotBlank() }?.let { pathKeys["feature"] = it }
+        movie.brandIntroVideoPath?.takeIf { it.isNotBlank() }?.let { pathKeys["brand"] = it }
+        movie.recapVideoPath?.takeIf { it.isNotBlank() }?.let { pathKeys["recap"] = it }
+        movie.introVideoPath?.takeIf { it.isNotBlank() }?.let { pathKeys["intro"] = it }
+        movie.subtitles.forEach { track -> pathKeys["subtitle:${track.path}"] = track.path }
+        movie.audioTracks.forEach { track -> pathKeys["audio:${track.path}"] = track.path }
+
+        val token = validAccessToken()
+        val signed = signedStorageUrls(pathKeys.values.toList(), token, 604800)
+        val result = linkedMapOf<String, String>()
+        pathKeys.forEach { (key, path) ->
+            signed[path]?.takeIf { it.isNotBlank() }?.let { result[key] = it }
+        }
+        if (result["feature"].isNullOrBlank()) {
+            movie.video?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                ?.let { result["feature"] = it }
+        }
+        if (result["feature"].isNullOrBlank()) {
+            throw IOException("This title's main video is not available to download.")
+        }
+        return result
     }
 
     fun watchProgress(): Map<String, Long> {
