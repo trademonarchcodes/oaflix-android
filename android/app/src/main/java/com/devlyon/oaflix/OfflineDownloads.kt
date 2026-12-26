@@ -214,7 +214,7 @@ class OfflineDownloadManager(context: Context) {
                 !privatePath && paths.isEmpty() ->
                     entry.copy(status = "Needs re-download", progress = 0, progressKnown = true,
                         error = "This older download was stored outside OAFLIX. Download it again to save it privately.")
-                privatePath && entry.status == "Downloading" && paths.isEmpty() && !cancelled.containsKey(entry.movie.id) ->
+                privatePath && entry.status in setOf("Downloading", "Queued") && paths.isEmpty() && !cancelled.containsKey(entry.movie.id) ->
                     entry.copy(status = "Interrupted — remove and retry", progress = 0, progressKnown = true,
                         error = "The download was interrupted before its complete package was saved.")
                 else -> entry
