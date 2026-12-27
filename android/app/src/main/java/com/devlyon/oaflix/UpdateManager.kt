@@ -74,8 +74,8 @@ class UpdateManager(
         // Startup, sign-in and manual checks share one request. Never replace download progress.
         if (queuedId >= 0L || pendingInstallUri != null || checking) return
         if (!playInstall && !forceRefresh) availableRelease?.let { cached ->
-            checkStatus(if (cached.mandatory) "A required OAFLIX ${cached.version} update must be installed."
-                else "OAFLIX ${cached.version} is available. Tap UPDATE to download it.",
+            checkStatus(if (cached.mandatory) "A required MANIFEST ${cached.version} update must be installed."
+                else "MANIFEST ${cached.version} is available. Tap UPDATE to download it.",
                 if (cached.mandatory) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE)
             return
         }
@@ -86,20 +86,20 @@ class UpdateManager(
         checkTimeout = deadline
         main.postDelayed(deadline, 18_000L)
         if (playInstall) {
-            checkStatus("Checking Google Play for OAFLIX updates…", UpdateState.CHECKING)
+            checkStatus("Checking Google Play for MANIFEST updates…", UpdateState.CHECKING)
             playUpdates.appUpdateInfo
                 .addOnSuccessListener { info ->
                     when (info.updateAvailability()) {
                         UpdateAvailability.UPDATE_AVAILABLE -> {
                             val urgent = info.updatePriority() >= 4
                             finishCheck(token,
-                                if (urgent) "A critical OAFLIX update is ready from Google Play." else "A new OAFLIX version is available on Google Play.",
+                                if (urgent) "A critical MANIFEST update is ready from Google Play." else "A new MANIFEST version is available on Google Play.",
                                 if (urgent) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE
                             ) { playUpdateInfo = info }
                         }
                         UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS ->
-                            finishCheck(token, "Google Play is already updating OAFLIX. Follow the update screen to finish.", UpdateState.DOWNLOADING) { playUpdateInfo = info }
-                        else -> finishCheck(token, "You're using the latest OAFLIX version from Google Play.", UpdateState.IDLE) { playUpdateInfo = info }
+                            finishCheck(token, "Google Play is already updating MANIFEST. Follow the update screen to finish.", UpdateState.DOWNLOADING) { playUpdateInfo = info }
+                        else -> finishCheck(token, "You're using the latest MANIFEST version from Google Play.", UpdateState.IDLE) { playUpdateInfo = info }
                     }
                 }
                 .addOnFailureListener {
@@ -107,7 +107,7 @@ class UpdateManager(
                 }
             return
         }
-        checkStatus("Checking the official OAFLIX release…", UpdateState.CHECKING)
+        checkStatus("Checking the official MANIFEST release…", UpdateState.CHECKING)
         Thread {
             try {
                 val release = UpdateManifestClient.fetch {
@@ -117,10 +117,10 @@ class UpdateManager(
                     }
                 }
                 if (compareVersions(release.version, BuildConfig.VERSION_NAME) <= 0) {
-                    finishCheck(token, "You're using the latest OAFLIX version.", UpdateState.IDLE) { availableRelease = null }
+                    finishCheck(token, "You're using the latest MANIFEST version.", UpdateState.IDLE) { availableRelease = null }
                 } else {
-                    finishCheck(token, if (release.mandatory) "A required OAFLIX ${release.version} update must be installed." else
-                        "OAFLIX ${release.version} is available. Tap UPDATE to download it.",
+                    finishCheck(token, if (release.mandatory) "A required MANIFEST ${release.version} update must be installed." else
+                        "MANIFEST ${release.version} is available. Tap UPDATE to download it.",
                         if (release.mandatory) UpdateState.REQUIRED_AVAILABLE else UpdateState.AVAILABLE) { availableRelease = release }
                 }
             } catch (_: Exception) {
@@ -134,7 +134,7 @@ class UpdateManager(
             val activity = context as? Activity
             val info = playUpdateInfo
             if (activity == null) {
-                status("Open OAFLIX normally to start the Google Play update.", UpdateState.AVAILABLE)
+                status("Open MANIFEST normally to start the Google Play update.", UpdateState.AVAILABLE)
                 return
             }
             if (info == null) {
@@ -152,7 +152,7 @@ class UpdateManager(
             }
             runCatching {
                 playUpdates.startUpdateFlowForResult(info, AppUpdateType.IMMEDIATE, activity, playUpdateRequestCode)
-                status("Google Play is preparing the OAFLIX update…", UpdateState.DOWNLOADING)
+                status("Google Play is preparing the MANIFEST update…", UpdateState.DOWNLOADING)
             }.onFailure {
                 status(it.message ?: "Google Play could not start the update. Please try again.", UpdateState.AVAILABLE)
             }
@@ -169,13 +169,13 @@ class UpdateManager(
         }
         try {
             val request = DownloadManager.Request(Uri.parse(release.apkUrl))
-                .setTitle("OAFLIX ${release.version}")
-                .setDescription("Downloading the official OAFLIX update")
+                .setTitle("MANIFEST ${release.version}")
+                .setDescription("Downloading the official MANIFEST update")
                 .setMimeType("application/vnd.android.package-archive")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(false)
-                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "OAFLIX-${release.version}-update.apk")
+                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "MANIFEST-${release.version}-update.apk")
             queuedId = downloads.enqueue(request)
             updatePrefs.edit().putLong("download_id", queuedId).putString("version", release.version)
                 .putString("apk_url", release.apkUrl).putBoolean("mandatory", release.mandatory).apply()
@@ -238,8 +238,8 @@ class UpdateManager(
         }
         val label = when (snapshot.state) {
             DownloadManager.STATUS_PAUSED -> "Download paused — waiting to resume"
-            DownloadManager.STATUS_PENDING -> "Waiting to download OAFLIX"
-            else -> "Downloading OAFLIX"
+            DownloadManager.STATUS_PENDING -> "Waiting to download MANIFEST"
+            else -> "Downloading MANIFEST"
         }
         status("$label…", UpdateState.DOWNLOADING, snapshot.progress)
         return true
@@ -266,7 +266,7 @@ class UpdateManager(
     private fun openInstaller(uri: Uri) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
             pendingInstallUri = uri
-            status("Allow OAFLIX to install updates in Android settings, then return to App Updates and tap INSTALL UPDATE.", UpdateState.READY_TO_INSTALL, lastProgress)
+            status("Allow MANIFEST to install updates in Android settings, then return to App Updates and tap INSTALL UPDATE.", UpdateState.READY_TO_INSTALL, lastProgress)
             runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             return
