@@ -54,6 +54,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -77,6 +78,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -2774,29 +2777,107 @@ private fun MovieRow(movie: Movie, onMovie: (Movie) -> Unit, modifier:Modifier=M
 
 @Composable
 private fun LoginRevealScreen() {
-    val letters = remember { mutableStateListOf(false, false, false, false, false, false) }
+    val word = "MANIFEST"
+    val cinema = "CINEMA"
+    val mainLetters = remember { mutableStateListOf<Boolean>().apply { repeat(word.length) { add(false) } } }
+    val cinemaLetters = remember { mutableStateListOf<Boolean>().apply { repeat(cinema.length) { add(false) } } }
+    var curveVisible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        for (index in letters.indices) {
-            letters[index] = true
-            delay(115)
+        // Main wordmark is revealed from left to right, one red letter at a time.
+        word.indices.forEach { index ->
+            mainLetters[index] = true
+            delay(105)
         }
+        curveVisible = true
+        delay(320)
+        // CINEMA flips in from right to left, as individual letters — not as a card.
+        for (index in cinema.indices.reversed()) {
+            cinemaLetters[index] = true
+            delay(95)
+        }
+        delay(500)
     }
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        Row(
-            Modifier.offset(x = (-8).dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(1.dp)
+    Box(
+        Modifier.fillMaxSize().background(Color.Black),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            "MANIFEST".forEachIndexed { index, letter ->
-                val alpha by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (letters[index]) 1f else 0f,
-                    label = "oaflix-letter-$index"
-                )
-                Text(
-                    letter.toString(), color = Accent, fontSize = 49.sp,
-                    fontWeight = FontWeight.Black, letterSpacing = 1.sp,
-                    modifier = Modifier.graphicsLayer { this.alpha = alpha; translationY = (1f - alpha) * 15f }
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                word.forEachIndexed { index, letter ->
+                    val alpha by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (mainLetters[index]) 1f else 0f,
+                        animationSpec = tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        label = "manifest-main-letter-$index"
+                    )
+                    val lift by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (mainLetters[index]) 0f else 18f,
+                        animationSpec = tween(300),
+                        label = "manifest-main-lift-$index"
+                    )
+                    Text(
+                        text = letter.toString(),
+                        color = Color(0xFFF00016),
+                        fontSize = 44.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-1.5).sp,
+                        modifier = Modifier.graphicsLayer { this.alpha = alpha; translationY = lift }
+                    )
+                }
+            }
+            Canvas(
+                Modifier.fillMaxWidth(.82f).height(18.dp).padding(top = 1.dp)
+            ) {
+                if (curveVisible) {
+                    val path = Path().apply {
+                        moveTo(0f, size.height * .12f)
+                        quadraticTo(size.width * .5f, size.height * 1.35f, size.width, size.height * .12f)
+                    }
+                    drawPath(
+                        path = path,
+                        color = Color(0xFFE50914),
+                        style = Stroke(width = 3.2f)
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                cinema.forEachIndexed { index, letter ->
+                    val shown = cinemaLetters[index]
+                    val rotation by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (shown) 0f else 88f,
+                        animationSpec = tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        label = "manifest-cinema-flip-$index"
+                    )
+                    val alpha by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (shown) 1f else 0f,
+                        animationSpec = tween(260),
+                        label = "manifest-cinema-alpha-$index"
+                    )
+                    Text(
+                        text = letter.toString(),
+                        color = Color(0xFFF00016),
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 7.sp,
+                        modifier = Modifier.graphicsLayer {
+                            rotationY = rotation
+                            this.alpha = alpha
+                            cameraDistance = 18f * density
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin.Center
+                        }
+                    )
+                }
             }
         }
     }
