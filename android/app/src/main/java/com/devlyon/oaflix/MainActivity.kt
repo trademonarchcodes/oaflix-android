@@ -1858,35 +1858,40 @@ private fun AuthScreen(
 @Composable
 private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: () -> Unit, unreadNotifications: Int = 0, refreshing: Boolean = false, onRefresh: () -> Unit = {}, onBack: (() -> Unit)? = null) {
     val guide = currentViewerWalkthrough()
-    Row(
-        Modifier.fillMaxWidth().background(Ink).padding(start = 18.dp, end = 18.dp, top = 13.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Column(
+        Modifier.fillMaxWidth().background(Ink).padding(start = 18.dp, end = 18.dp, top = 11.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        if (onBack != null) {
-            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = White) }
-        } else {
-            Image(
-                painter = painterResource(R.drawable.manifest_wordmark),
-                contentDescription = "MANIFEST",
-                modifier = Modifier.width(124.dp).height(26.dp).padding(end = 12.dp)
-            )
-        }
-        Text(title, color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f).walkthroughSpotlight("viewer.home-navigation","Navigation","You opened a different section.",Accent.toArgb(),guide?.session?.complete==true), maxLines = 1)
-        if (guide?.session?.current != null) TextButton(onClick={guide.session.skip()}) { Text("Skip guide",fontSize=10.sp) }
-        if (title != "Notifications") {
-            IconButton(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.size(44.dp)) {
-                Text(if (refreshing) "…" else "↻", color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = White) }
+            } else {
+                Image(
+                    painter = painterResource(R.drawable.manifest_wordmark),
+                    contentDescription = "MANIFEST",
+                    modifier = Modifier.width(124.dp).height(26.dp)
+                )
             }
-            IconButton(onClick = onDownloads, modifier = Modifier.walkthroughSpotlight("viewer.downloads-reminders","Downloads","Open your offline downloads library.",Accent.toArgb(),guide?.session?.has("downloads-opened") == false)) { Icon(Icons.Filled.Download, contentDescription = "Downloads", tint = White) }
-            IconButton(onClick = onNotifications) {
-                Box {
-                    Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = White)
-                    if (unreadNotifications > 0) {
-                        Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(RoundedCornerShape(50)).background(Accent))
+            Spacer(Modifier.weight(1f))
+            if (title != "Notifications") {
+                IconButton(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.size(44.dp)) {
+                    Text(if (refreshing) "…" else "↻", color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                }
+                IconButton(onClick = onDownloads, modifier = Modifier.walkthroughSpotlight("viewer.downloads-reminders","Downloads","Open your offline downloads library.",Accent.toArgb(),guide?.session?.has("downloads-opened") == false)) { Icon(Icons.Filled.Download, contentDescription = "Downloads", tint = White) }
+                IconButton(onClick = onNotifications) {
+                    Box {
+                        Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = White)
+                        if (unreadNotifications > 0) {
+                            Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(RoundedCornerShape(50)).background(Accent))
+                        }
                     }
                 }
             }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f).walkthroughSpotlight("viewer.home-navigation","Navigation","You opened a different section.",Accent.toArgb(),guide?.session?.complete==true), maxLines = 1)
+            if (guide?.session?.current != null) TextButton(onClick={guide.session.skip()}) { Text("Skip guide",fontSize=10.sp) }
         }
     }
 }
