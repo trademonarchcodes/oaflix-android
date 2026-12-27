@@ -22,7 +22,9 @@ from xml.etree import ElementTree as ET
 manifest = ET.parse("android/app/src/main/AndroidManifest.xml").getroot()
 app = manifest.find("application")
 ns = "{http://schemas.android.com/apk/res/android}"
-assert app.attrib[ns + "label"] == "Manifest Cinema"
+assert app.attrib[ns + "label"] == "@string/app_name"
+strings = ET.parse("android/app/src/main/res/values/strings.xml").getroot()
+assert strings.find("string[@name='app_name']").text == "Manifest Cinema"
 for attr in ("icon", "roundIcon"):
     assert app.attrib[ns + attr] == "@mipmap/ic_launcher", attr
 res = Path("android/app/src/main/res")
