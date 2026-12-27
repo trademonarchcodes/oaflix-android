@@ -1723,7 +1723,7 @@ private fun AuthScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B090A), Ink)))) {
         Column(Modifier.fillMaxWidth().widthIn(max = 440.dp).align(Alignment.Center).padding(horizontal = 28.dp), verticalArrangement = Arrangement.Center) {
-            androidx.compose.foundation.Image(painterResource(R.drawable.manifest_wordmark), "MANIFEST", Modifier.height(86.dp).width(220.dp))
+            androidx.compose.foundation.Image(painterResource(R.drawable.manifest_wordmark), "MANIFEST", Modifier.height(44.dp).width(220.dp))
             Text("YOUR NEXT OBSESSION STARTS HERE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
             Spacer(Modifier.height(34.dp))
             Text(if (creatingAccount) "Enter a new world." else "Welcome back.", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = White)
