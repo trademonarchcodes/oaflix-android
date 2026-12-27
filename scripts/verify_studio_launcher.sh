@@ -22,7 +22,7 @@ from xml.etree import ElementTree as ET
 manifest = ET.parse("android/app/src/main/AndroidManifest.xml").getroot()
 app = manifest.find("application")
 ns = "{http://schemas.android.com/apk/res/android}"
-assert app.attrib[ns + "label"] == "OAFLIX"
+assert app.attrib[ns + "label"] == "Manifest Cinema"
 for attr in ("icon", "roundIcon"):
     assert app.attrib[ns + attr] == "@mipmap/ic_launcher", attr
 res = Path("android/app/src/main/res")
@@ -31,4 +31,4 @@ assert not list(res.glob("mipmap-*/ic_launcher.png")), "Renderer must not overwr
 PY
 check_asset 24328bcd76fbb1bb471e86c8c6d99317a0a4e13a "$RES/drawable/oaflix_logo.png"
 test -s "$RES/drawable-nodpi/ic_stat_oaflix.png"
-echo "Viewer manifest and four launcher assets match the original Studio icon."
+echo "Viewer manifest and four launcher assets match the shared Manifest launcher icon."
