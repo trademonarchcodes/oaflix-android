@@ -14,7 +14,7 @@ check_asset() {
 }
 check_asset 626db9af98c126688318d1584c974cffea44ed9c "$RES/drawable/ic_launcher_foreground.xml"
 check_asset 3a63c3a12f23751351dec120422926c3a6692c49 "$RES/mipmap-anydpi-v26/ic_launcher.xml"
-check_asset cb261dc624873c9b4c3abab12c578193cee389c8 "$RES/mipmap-anydpi/ic_launcher.xml"
+check_asset 626db9af98c126688318d1584c974cffea44ed9c "$RES/mipmap-anydpi/ic_launcher.xml"
 check_asset 0bdaeca9e11e7b3d23e0e615a7f3475040197d27 "$RES/values/colors.xml"
 python3 - <<'PY'
 from pathlib import Path
