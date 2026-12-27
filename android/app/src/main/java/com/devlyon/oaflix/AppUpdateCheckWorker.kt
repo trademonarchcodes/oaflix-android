@@ -41,7 +41,7 @@ class AppUpdateCheckWorker(context: Context, params: WorkerParameters) : Corouti
         if (!NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = applicationContext.getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(NotificationChannel("oaflix_account_v2", "Account and app updates", NotificationManager.IMPORTANCE_HIGH).apply { description = "Important OAFLIX account information and app updates" })
+            manager.createNotificationChannel(NotificationChannel("oaflix_account_v2", "Account and app updates", NotificationManager.IMPORTANCE_HIGH).apply { description = "Important MANIFEST account information and app updates" })
         }
         val intent = Intent(applicationContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -50,9 +50,9 @@ class AppUpdateCheckWorker(context: Context, params: WorkerParameters) : Corouti
         val pending = PendingIntent.getActivity(applicationContext, 80340, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(applicationContext, "oaflix_account_v2")
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("OAFLIX " + version + " update available")
-            .setContentText("A new official version is ready. Tap to review and update OAFLIX.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("A new official version is ready. Open App Updates in OAFLIX to download it."))
+            .setContentTitle("MANIFEST " + version + " update available")
+            .setContentText("A new official version is ready. Tap to review and update MANIFEST.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("A new official version is ready. Open App Updates in MANIFEST to download it."))
             .setContentIntent(pending).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH).build()
         return runCatching { NotificationManagerCompat.from(applicationContext).notify(80340, notification); true }.getOrDefault(false)
     }
