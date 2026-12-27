@@ -21,7 +21,7 @@ class OaflixFirebaseMessagingService : FirebaseMessagingService() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
 
-        val title = data["title"] ?: message.notification?.title ?: "New on OAFLIX"
+        val title = data["title"] ?: message.notification?.title ?: "New on MANIFEST"
         val body = data["body"] ?: message.notification?.body ?: "A new update is available."
         val channelId = "oaflix_releases_v2"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
