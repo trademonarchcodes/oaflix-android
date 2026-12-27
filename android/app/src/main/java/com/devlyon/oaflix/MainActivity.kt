@@ -1724,39 +1724,133 @@ private fun AuthScreen(
     onSubmit: () -> Unit, onForgotPassword: () -> Unit
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B090A), Ink)))) {
-        Column(Modifier.fillMaxWidth().widthIn(max = 440.dp).align(Alignment.Center).padding(horizontal = 28.dp), verticalArrangement = Arrangement.Center) {
-            androidx.compose.foundation.Image(painterResource(R.drawable.manifest_wordmark), "MANIFEST", Modifier.height(44.dp).width(220.dp))
-            Text("YOUR NEXT OBSESSION STARTS HERE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-            Spacer(Modifier.height(34.dp))
-            Text(if (creatingAccount) "Enter a new world." else "Welcome back.", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = White)
-            Text(if (creatingAccount) "Create your free MANIFEST account." else "Your next obsession is waiting.", color = Muted, modifier = Modifier.padding(top = 6.dp))
-            Spacer(Modifier.height(24.dp))
-            OutlinedTextField(email, onEmail, label = { Text("Email address") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = password,
-                onValueChange = onPassword,
-                label = { Text("Password") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    TextButton(onClick = { passwordVisible = !passwordVisible }) {
-                        Text(if (passwordVisible) "🙈" else "👀", fontSize = 18.sp)
-                    }
-                },
-                shape = RoundedCornerShape(14.dp)
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFF160407), Color(0xFF080808), Color.Black))
+        )
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(330.dp).align(Alignment.TopCenter)
+                .background(Brush.radialGradient(listOf(Color(0x44E50914), Color.Transparent)))
+        )
+        Column(
+            Modifier.fillMaxWidth().widthIn(max = 460.dp).align(Alignment.Center)
+                .padding(horizontal = 22.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            androidx.compose.foundation.Image(
+                painterResource(R.drawable.manifest_wordmark),
+                "MANIFEST",
+                Modifier.height(48.dp).width(238.dp)
             )
-            if (error.isNotBlank()) Text(error, color = Color(0xFFFF8296), modifier = Modifier.padding(top = 12.dp))
-            if (notice.isNotBlank()) Text(notice, color = Color(0xFF8BE0B2), modifier = Modifier.padding(top = 12.dp))
-            Spacer(Modifier.height(18.dp))
-            Button(onClick = onSubmit, enabled = !busy && email.isNotBlank() && (if (creatingAccount) password.length >= 8 else password.isNotEmpty()), modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                Text(if (busy) "PLEASE WAIT…" else if (creatingAccount) "CREATE FREE ACCOUNT" else "SIGN IN", fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text(
+                "CINEMA, REIMAGINED",
+                color = Color(0xFFE50914),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 3.sp,
+                modifier = Modifier.padding(top = 9.dp)
+            )
+            Spacer(Modifier.height(28.dp))
+            Column(
+                Modifier.fillMaxWidth()
+                    .border(BorderStroke(1.dp, Color(0xFF3A2025)), RoundedCornerShape(24.dp))
+                    .background(Color(0xF0121113), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 22.dp, vertical = 24.dp)
+            ) {
+                Text(
+                    if (creatingAccount) "YOUR STORY STARTS HERE" else "WELCOME BACK",
+                    color = Color(0xFFE85A68),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.2.sp
+                )
+                Text(
+                    if (creatingAccount) "Join the experience." else "Enter the story.",
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = White,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+                Text(
+                    if (creatingAccount) "Create your free MANIFEST account and discover your next favourite." else "Sign in and continue watching what you love.",
+                    color = Muted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 22.dp)
+                )
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = onEmail,
+                    label = { Text("Email address") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(13.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Accent,
+                        unfocusedBorderColor = Color(0xFF484047),
+                        focusedLabelColor = Accent,
+                        cursorColor = Accent
+                    )
+                )
+                Spacer(Modifier.height(13.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = onPassword,
+                    label = { Text("Password") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Text(if (passwordVisible) "HIDE" else "SHOW", color = Color(0xFFE85A68), fontSize = 10.sp)
+                        }
+                    },
+                    shape = RoundedCornerShape(13.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Accent,
+                        unfocusedBorderColor = Color(0xFF484047),
+                        focusedLabelColor = Accent,
+                        cursorColor = Accent
+                    )
+                )
+                if (error.isNotBlank()) Text(error, color = Color(0xFFFF8296), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+                if (notice.isNotBlank()) Text(notice, color = Color(0xFF8BE0B2), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+                Spacer(Modifier.height(20.dp))
+                Button(
+                    onClick = onSubmit,
+                    enabled = !busy && email.isNotBlank() && (if (creatingAccount) password.length >= 8 else password.isNotEmpty()),
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    shape = RoundedCornerShape(13.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                ) {
+                    Text(
+                        if (busy) "PLEASE WAIT…" else if (creatingAccount) "CREATE ACCOUNT  →" else "SIGN IN  →",
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                }
+                if (!creatingAccount) TextButton(onClick = onForgotPassword, enabled = !busy, modifier = Modifier.align(Alignment.End)) {
+                    Text("Forgot password?", color = Muted, fontSize = 12.sp)
+                }
+                HorizontalDivider(color = Color(0xFF30282D), modifier = Modifier.padding(top = 7.dp, bottom = 8.dp))
+                TextButton(onClick = onToggleMode, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text(
+                        if (creatingAccount) "Already have an account?  SIGN IN" else "NEW TO MANIFEST?  CREATE ACCOUNT",
+                        color = White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = .6.sp
+                    )
+                }
             }
-            if (!creatingAccount) TextButton(onClick = onForgotPassword, enabled = !busy, modifier = Modifier.align(Alignment.End)) { Text("Forgot password?", color = Muted) }
-            TextButton(onClick = onToggleMode, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(if (creatingAccount) "Already a member? Sign in" else "New to MANIFEST? Create account", color = White) }
-            Text("Free to watch. No subscriptions.", color = Muted, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
+            Text(
+                "A WORLD OF STORIES. ONE DESTINATION.",
+                color = Color(0xFF777177),
+                fontSize = 9.sp,
+                letterSpacing = 1.5.sp,
+                modifier = Modifier.padding(top = 20.dp)
+            )
         }
     }
 }
