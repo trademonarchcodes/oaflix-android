@@ -1868,7 +1868,7 @@ private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: (
             Image(
                 painter = painterResource(R.drawable.manifest_wordmark),
                 contentDescription = "MANIFEST",
-                modifier = Modifier.size(width = 48.dp, height = 44.dp).padding(end = 12.dp)
+                modifier = Modifier.width(124.dp).height(26.dp).padding(end = 12.dp)
             )
         }
         Text(title, color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold,
@@ -1939,9 +1939,9 @@ private fun Sidebar(selected: String, avatarUrl: String, onSelect: (String) -> U
     val guide = currentViewerWalkthrough()
     Column(Modifier.width(224.dp).fillMaxHeight().background(Panel).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 14.dp)) {
-            Text("O", color = Accent, fontSize = 36.sp, fontWeight = FontWeight.Black)
-            Spacer(Modifier.width(9.dp))
-            Text("MANIFEST", fontSize = 23.sp, fontWeight = FontWeight.Black)
+            Image(painter = painterResource(R.drawable.oaflix_logo), contentDescription = "MANIFEST M", contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.size(36.dp))
+            Spacer(Modifier.width(10.dp))
+            Image(painter = painterResource(R.drawable.manifest_wordmark), contentDescription = "MANIFEST", contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.width(126.dp).height(26.dp))
         }
         Text("YOUR ENTERTAINMENT UNIVERSE", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp,
             modifier = Modifier.padding(bottom = 24.dp))
@@ -2077,11 +2077,7 @@ private fun HomeScreen(
                             scaleY = heroZoom
                         }
                     )
-                    Image(
-                        painter = painterResource(R.drawable.manifest_wordmark),
-                        contentDescription = "MANIFEST",
-                        modifier = Modifier.align(Alignment.TopStart).padding(14.dp).size(30.dp).alpha(0.94f)
-                    )
+                    Image(painter = painterResource(R.drawable.oaflix_logo), contentDescription = "MANIFEST M", contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.align(Alignment.TopStart).padding(14.dp).size(32.dp).alpha(0.96f))
                     Box(Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
                             0f to Color(0x22000000),
@@ -2495,11 +2491,7 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
                 Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 15.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Image(
-                    painter = painterResource(R.drawable.manifest_wordmark),
-                    contentDescription = "MANIFEST",
-                    modifier = Modifier.size(25.dp).alpha(0.96f)
-                )
+                Image(painter = painterResource(R.drawable.oaflix_logo), contentDescription = "MANIFEST M", contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.size(25.dp).alpha(0.96f))
                 Text("SHORTS", color = White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.5.sp, modifier = Modifier.padding(start = 8.dp))
             }
@@ -2820,11 +2812,7 @@ private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit, badgeLabel:
                         modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = posterZoom; scaleY = posterZoom })
                     Box(Modifier.fillMaxWidth().height(64.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.85f)))))
-                    Image(
-                        painter = painterResource(R.drawable.manifest_wordmark),
-                        contentDescription = "MANIFEST",
-                        modifier = Modifier.align(Alignment.TopStart).padding(7.dp).size(21.dp).alpha(0.94f)
-                    )
+                    Image(painter = painterResource(R.drawable.oaflix_logo), contentDescription = "MANIFEST M", contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.align(Alignment.TopStart).padding(7.dp).size(23.dp).alpha(0.96f))
                     val cardBadge = when { badgeLabel != null -> badgeLabel; movie.featured -> "MANIFEST PICK"; else -> null }
                     if (cardBadge != null) Text(cardBadge, color = White, fontSize = 8.sp,
                         fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp,
@@ -3630,12 +3618,13 @@ private fun FullscreenPlayerScreen(
         }
         if (player != null) {
             Image(
-                painter = painterResource(R.drawable.manifest_wordmark),
-                contentDescription = "MANIFEST watermark",
+                painter = painterResource(R.drawable.oaflix_logo),
+                contentDescription = "MANIFEST M watermark",
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 modifier = Modifier.align(Alignment.TopStart)
-                    .padding(top = 20.dp, start = 22.dp)
-                    .size(34.dp)
-                    .alpha(0.82f)
+                    .padding(top = 18.dp, start = 20.dp)
+                    .size(38.dp)
+                    .alpha(0.78f)
             )
         }
         if (!locked) {
