@@ -2916,32 +2916,31 @@ private fun LoginRevealScreen() {
                         animationSpec = tween(300),
                         label = "manifest-main-lift-$index"
                     )
+                    // Each glyph follows the curved lower silhouette: the middle
+                    // sits slightly lower and the outer letters rise, like the
+                    // custom curved Netflix wordmark baseline.
+                    val curveOffset = when (index) {
+                        0, 7 -> (-3).dp
+                        1, 6 -> (-1).dp
+                        2, 5 -> 1.dp
+                        else -> 2.dp
+                    }
                     Text(
                         text = letter.toString(),
                         color = Color(0xFFF00016),
                         fontSize = 44.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = (-1.5).sp,
-                        modifier = Modifier.graphicsLayer { this.alpha = alpha; translationY = lift }
+                        modifier = Modifier.graphicsLayer {
+                            this.alpha = alpha
+                            translationY = lift + curveOffset.toPx()
+                        }
                     )
                 }
             }
-            Canvas(
-                Modifier.fillMaxWidth(.82f).height(18.dp).padding(top = 1.dp)
-            ) {
-                if (curveVisible) {
-                    val path = Path().apply {
-                        moveTo(0f, size.height * .12f)
-                        quadraticTo(size.width * .5f, size.height * 1.35f, size.width, size.height * .12f)
-                    }
-                    drawPath(
-                        path = path,
-                        color = Color(0xFFE50914),
-                        style = Stroke(width = 3.2f)
-                    )
-                }
-            }
-            Spacer(Modifier.height(16.dp))
+            // The Netflix-like curve is part of the MANIFEST wordmark silhouette,
+            // not a separate underline graphic. Keep CINEMA close beneath it.
+            Spacer(Modifier.height(12.dp))
             Row(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
