@@ -22,9 +22,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 internal object ShortsWatermarkShare {
     @OptIn(UnstableApi::class)
     suspend fun export(context: Context, source: Uri): File = suspendCancellableCoroutine { continuation ->
-        val drawable = ContextCompat.getDrawable(context, R.drawable.oaflix_logo)
+        val drawable = ContextCompat.getDrawable(context, R.drawable.ic_launcher_foreground)
         if (drawable == null || drawable.intrinsicWidth <= 0 || drawable.intrinsicHeight <= 0) {
-            continuation.resumeWithException(IOException("OAFLIX watermark could not be loaded."))
+            continuation.resumeWithException(IOException("MANIFEST watermark could not be loaded."))
             return@suspendCancellableCoroutine
         }
         drawable.setBounds(0, 0, drawable.intrinsicWidth, drawable.intrinsicHeight)
