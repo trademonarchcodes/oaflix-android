@@ -1769,7 +1769,7 @@ private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: (
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = White) }
         } else {
             Image(
-                painter = painterResource(R.drawable.oaflix_logo),
+                painter = painterResource(R.drawable.manifest_wordmark),
                 contentDescription = "MANIFEST",
                 modifier = Modifier.size(width = 48.dp, height = 44.dp).padding(end = 12.dp)
             )
@@ -1981,7 +1981,7 @@ private fun HomeScreen(
                         }
                     )
                     Image(
-                        painter = painterResource(R.drawable.oaflix_logo),
+                        painter = painterResource(R.drawable.manifest_wordmark),
                         contentDescription = "MANIFEST",
                         modifier = Modifier.align(Alignment.TopStart).padding(14.dp).size(30.dp).alpha(0.94f)
                     )
@@ -2399,7 +2399,7 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Image(
-                    painter = painterResource(R.drawable.oaflix_logo),
+                    painter = painterResource(R.drawable.manifest_wordmark),
                     contentDescription = "MANIFEST",
                     modifier = Modifier.size(25.dp).alpha(0.96f)
                 )
@@ -2724,7 +2724,7 @@ private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit, badgeLabel:
                     Box(Modifier.fillMaxWidth().height(64.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.85f)))))
                     Image(
-                        painter = painterResource(R.drawable.oaflix_logo),
+                        painter = painterResource(R.drawable.manifest_wordmark),
                         contentDescription = "MANIFEST",
                         modifier = Modifier.align(Alignment.TopStart).padding(7.dp).size(21.dp).alpha(0.94f)
                     )
@@ -3456,7 +3456,7 @@ private fun FullscreenPlayerScreen(
         }
         if (player != null) {
             Image(
-                painter = painterResource(R.drawable.oaflix_logo),
+                painter = painterResource(R.drawable.manifest_wordmark),
                 contentDescription = "MANIFEST watermark",
                 modifier = Modifier.align(Alignment.TopStart)
                     .padding(top = 20.dp, start = 22.dp)
