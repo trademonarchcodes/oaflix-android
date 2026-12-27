@@ -53,22 +53,22 @@ class OaflixApi(context: Context) {
                     data["msg"]?.toString() ?: data["message"]?.toString()
                         ?: data["error_description"]?.toString() ?: data["error"]?.toString()
                 } catch (_: Exception) { null }
-                throw IOException(message ?: "OAFLIX connection error (${response.code}).")
+                throw IOException(message ?: "MANIFEST connection error (${response.code}).")
             }
             return body
         }
     }
 
     private fun saveSession(data: Map<*, *>) {
-        val token = (data["access_token"] as? String)?.takeIf { it.isNotBlank() } ?: throw IOException("Invalid OAFLIX session response. Please retry.")
-        val refresh = (data["refresh_token"] as? String)?.takeIf { it.isNotBlank() } ?: throw IOException("Invalid OAFLIX session response. Please retry.")
+        val token = (data["access_token"] as? String)?.takeIf { it.isNotBlank() } ?: throw IOException("Invalid MANIFEST session response. Please retry.")
+        val refresh = (data["refresh_token"] as? String)?.takeIf { it.isNotBlank() } ?: throw IOException("Invalid MANIFEST session response. Please retry.")
         val expiresIn = (data["expires_in"] as? Number)?.toLong() ?: 3600L
         val expiresAt = (data["expires_at"] as? Number)?.toLong() ?: (System.currentTimeMillis() / 1000 + expiresIn)
         if (!prefs.edit().putString("access_token", token)
             .putString("refresh_token", refresh)
             .putLong("expires_at", expiresAt)
             .commit()) {
-            throw IOException("Could not save your OAFLIX session. Please retry.")
+            throw IOException("Could not save your MANIFEST session. Please retry.")
         }
     }
 
@@ -92,7 +92,7 @@ class OaflixApi(context: Context) {
         val data = gson.fromJson(json, Map::class.java)
         if (data["access_token"] != null) {
             saveSession(data)
-            return@synchronized "Your account is ready. Welcome to OAFLIX!"
+            return@synchronized "Your account is ready. Welcome to MANIFEST!"
         }
         "Account created. Check your email to confirm your address, then sign in."
     }
@@ -182,8 +182,8 @@ class OaflixApi(context: Context) {
             }
         } catch (e: Exception) {
             throw IOException(e.message?.takeIf { it.isNotBlank() }
-                ?: "OAFLIX couldn't process that photo. Please choose another image.")
-        } ?: throw IOException("OAFLIX couldn't process that photo. Please choose another image.")
+                ?: "MANIFEST couldn't process that photo. Please choose another image.")
+        } ?: throw IOException("MANIFEST couldn't process that photo. Please choose another image.")
 
         val bytes = try {
             java.io.ByteArrayOutputStream().use { output ->
@@ -323,7 +323,7 @@ class OaflixApi(context: Context) {
     private fun currentUserId(token: String): String {
         val json = execute(request("/auth/v1/user", token).get().build())
         return gson.fromJson(json, Map::class.java)["id"]?.toString()
-            ?: throw IOException("Could not identify your OAFLIX account.")
+            ?: throw IOException("Could not identify your MANIFEST account.")
     }
 
     fun likedMovieIds(): Set<String> {
@@ -424,7 +424,7 @@ class OaflixApi(context: Context) {
     fun recordShortTapLike(movieId: String) {
         val email = currentUserEmail()
         if (!email.equals("trademonarchofficial@gmail.com", ignoreCase = true)) {
-            throw IOException("Repeated-tap likes are only enabled for the OAFLIX owner account.")
+            throw IOException("Repeated-tap likes are only enabled for the MANIFEST owner account.")
         }
         val token = validAccessToken()
         val userId = currentUserId(token)
@@ -454,7 +454,7 @@ class OaflixApi(context: Context) {
         val row = mapOf(
             "movie_id" to movieId,
             "user_id" to userId,
-            "author_name" to profile["display_name"].orEmpty().ifBlank { "OAFLIX Viewer" },
+            "author_name" to profile["display_name"].orEmpty().ifBlank { "Manifest Cinema" },
             "author_avatar_url" to profile["avatar_url"].orEmpty().ifBlank { null },
             "body" to bodyText
         )
@@ -730,7 +730,7 @@ class OaflixApi(context: Context) {
             val created = row["created_at"]?.toString()?.let {
                 runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrDefault(System.currentTimeMillis())
             } ?: System.currentTimeMillis()
-            ViewerNotification(id, row["title"]?.toString() ?: "New on OAFLIX",
+            ViewerNotification(id, row["title"]?.toString() ?: "New on MANIFEST",
                 row["body"]?.toString() ?: "A new title is available to watch.", created,
                 !row["read_at"].toString().isNullOrBlank() && row["read_at"].toString() != "null",
                 row["movie_id"]?.toString())
