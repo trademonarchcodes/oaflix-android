@@ -219,9 +219,9 @@ class MainActivity : ComponentActivity() {
         val pending = android.app.PendingIntent.getActivity(this, 80340, intent, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, "oaflix_account")
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("OAFLIX " + version + " update available")
-            .setContentText("A new official version is ready. Tap to review and update OAFLIX.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("A new official version is ready. Open App Updates in OAFLIX to download it."))
+            .setContentTitle("MANIFEST " + version + " update available")
+            .setContentText("A new official version is ready. Tap to review and update MANIFEST.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("A new official version is ready. Open App Updates in MANIFEST to download it."))
             .setContentIntent(pending).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_DEFAULT).build()
         return runCatching { NotificationManagerCompat.from(this).notify(80340, notification); true }.getOrDefault(false)
     }
@@ -267,7 +267,7 @@ class MainActivity : ComponentActivity() {
             NotificationChannel("oaflix_releases_v2", "Movies and featured titles", NotificationManager.IMPORTANCE_HIGH)
                 .apply { description = "Heads-up alerts for new releases and featured movies" },
             NotificationChannel("oaflix_account_v2", "Account and app updates", NotificationManager.IMPORTANCE_HIGH)
-                .apply { description = "Important OAFLIX account information and app updates" },
+                .apply { description = "Important MANIFEST account information and app updates" },
             NotificationChannel("oaflix_downloads_v2", "Download alerts", NotificationManager.IMPORTANCE_HIGH)
                 .apply { description = "Download progress and completion alerts" }
         )
@@ -476,7 +476,7 @@ class MainActivity : ComponentActivity() {
                 if (screenBackStack.isNotEmpty()) selectedTab = screenBackStack.removeAt(screenBackStack.lastIndex)
                 else if (selectedTab != "Home") selectedTab = "Home"
             }
-            var updateMessage by remember { mutableStateOf("Check for the latest official OAFLIX release.") }
+            var updateMessage by remember { mutableStateOf("Check for the latest official MANIFEST release.") }
             var updateState by remember { mutableStateOf(UpdateState.IDLE) }
             var updateDownloadProgress by remember { mutableStateOf<UpdateDownloadProgress?>(null) }
             var showOptionalUpdatePrompt by remember { mutableStateOf(false) }
@@ -517,13 +517,13 @@ class MainActivity : ComponentActivity() {
             }
             fun refreshViewerData() {
                 if (busy) {
-                    featureMessage = "Please wait while OAFLIX finishes the current task."
+                    featureMessage = "Please wait while MANIFEST finishes the current task."
                     return
                 }
                 lifecycleScope.launch {
                     busy = true
                     error = ""
-                    featureMessage = "Refreshing OAFLIX…"
+                    featureMessage = "Refreshing MANIFEST…"
                     try {
                         val refreshedMovies = withContext(Dispatchers.IO) { api.movies() }
                         val refreshedLikes = withContext(Dispatchers.IO) { api.likedMovieIds() }
@@ -547,9 +547,9 @@ class MainActivity : ComponentActivity() {
                         }
                         persistViewerNotifications()
                         watchProgressLoaded = true
-                        featureMessage = "OAFLIX is up to date."
+                        featureMessage = "MANIFEST is up to date."
                     } catch (e: Exception) {
-                        error = e.message ?: "We couldn't refresh OAFLIX. Please try again."
+                        error = e.message ?: "We couldn't refresh MANIFEST. Please try again."
                         featureMessage = error
                     } finally {
                         busy = false
@@ -592,8 +592,8 @@ class MainActivity : ComponentActivity() {
                     if (!version.isNullOrBlank()) {
                         val id = "app-update-" + version
                         if (viewerNotifications.none { it.id == id }) {
-                            viewerNotifications.add(0, ViewerNotification(id, "OAFLIX " + version + " is available",
-                                "A new version of OAFLIX is ready. Tap here to view the update and install it.", System.currentTimeMillis()))
+                            viewerNotifications.add(0, ViewerNotification(id, "MANIFEST " + version + " is available",
+                                "A new version of MANIFEST is ready. Tap here to view the update and install it.", System.currentTimeMillis()))
                             persistViewerNotifications()
                         }
                         val updatePrefs = getSharedPreferences("oaflix_app_update_alerts", MODE_PRIVATE)
@@ -629,7 +629,7 @@ class MainActivity : ComponentActivity() {
                 if (pendingAppUpdateOpen) { selectedTab = "App Updates"; pendingAppUpdateOpen = false }
             }
 
-            // Play the cinematic OAFLIX reveal on every cold app launch, regardless of auth state.
+            // Play the cinematic MANIFEST reveal on every cold app launch, regardless of auth state.
             LaunchedEffect(Unit) {
                 delay(3500)
                 showLaunchIntro = false
@@ -762,7 +762,7 @@ class MainActivity : ComponentActivity() {
                             selectedTab = "Downloads"
                             error = ""
                         } else {
-                            error = e.message ?: "Could not load your OAFLIX account."
+                            error = e.message ?: "Could not load your MANIFEST account."
                         }
                         if (!api.hasSession()) signedIn = false
                         busy = false
@@ -1016,7 +1016,7 @@ class MainActivity : ComponentActivity() {
                         saved.onSuccess {
                             if (featureMessage.startsWith("Viewing progress saved on this device")) featureMessage = ""
                         }.onFailure {
-                            featureMessage = "Viewing progress saved on this device. OAFLIX will retry syncing while you watch."
+                            featureMessage = "Viewing progress saved on this device. MANIFEST will retry syncing while you watch."
                         }
                     }
                 }
@@ -1213,7 +1213,7 @@ class MainActivity : ComponentActivity() {
                                     try {
                                         val result = withContext(Dispatchers.IO) {
                                             if (creatingAccount) api.signUp(email.trim(), password)
-                                            else { api.signIn(email.trim(), password); "Welcome back to OAFLIX!" }
+                                            else { api.signIn(email.trim(), password); "Welcome back to MANIFEST!" }
                                         }
                                         if (api.hasSession()) {
                                             restoredFirstRunSession = false
@@ -1376,7 +1376,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Column(Modifier.weight(1f).fillMaxHeight()) {
                                     AppHeader(
-                                        title = when (selectedTab) { "Profile" -> "My OAFLIX"; "Notification Inbox" -> "Notifications"; "Discover" -> discoverGenre ?: "Discover"; else -> selectedTab },
+                                        title = when (selectedTab) { "Profile" -> "My MANIFEST"; "Notification Inbox" -> "Notifications"; "Discover" -> discoverGenre ?: "Discover"; else -> selectedTab },
                                         onDownloads = { navigateTo("Downloads") },
                                         onNotifications = { navigateTo("Notification Inbox") },
                                         unreadNotifications = viewerNotifications.count { !it.read },
@@ -1470,7 +1470,7 @@ class MainActivity : ComponentActivity() {
                                                     busy = true; featureMessage = ""
                                                     try {
                                                         withContext(Dispatchers.IO) { api.submitViewerFeedback(category, subject, message) }
-                                                        featureMessage = "Thank you. Your feedback has been sent to the OAFLIX team."
+                                                        featureMessage = "Thank you. Your feedback has been sent to the MANIFEST team."
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not send feedback. Please try again." }
                                                     busy = false
                                                 }
@@ -1483,7 +1483,7 @@ class MainActivity : ComponentActivity() {
                                                     busy = true; featureMessage = ""
                                                     try {
                                                         withContext(Dispatchers.IO) { api.submitCreatorApplication(name, whatsapp, phone, email, introduction, creatorType, portfolioUrl) }
-                                                        featureMessage = "Your Creator application has been submitted. The OAFLIX team will contact you."
+                                                        featureMessage = "Your Creator application has been submitted. The MANIFEST team will contact you."
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not submit your application. Please try again." }
                                                     busy = false
                                                 }
@@ -1560,7 +1560,7 @@ class MainActivity : ComponentActivity() {
                                                         signedIn = false
                                                         selectedTab = "Home"
                                                         featureMessage = ""
-                                                        notice = "Your OAFLIX account has been deleted."
+                                                        notice = "Your MANIFEST account has been deleted."
                                                     } catch (e: Exception) { featureMessage = e.message ?: "Could not delete account." }
                                                     busy = false
                                                 }
@@ -1670,7 +1670,7 @@ class MainActivity : ComponentActivity() {
                 if (showSignOutDialog) {
                     AlertDialog(
                         onDismissRequest = { showSignOutDialog = false },
-                        title = { Text("Sign out of OAFLIX?") },
+                        title = { Text("Sign out of MANIFEST?") },
                         text = { Text("You'll need to sign in again to access your account and downloads.") },
                         confirmButton = { TextButton(onClick = {
                             showSignOutDialog = false
@@ -1686,8 +1686,8 @@ class MainActivity : ComponentActivity() {
             if (showOptionalUpdatePrompt && updateState == UpdateState.AVAILABLE) {
                 AlertDialog(
                     onDismissRequest = { deferOptionalUpdate() },
-                    title = { Text("OAFLIX update available", fontWeight = FontWeight.ExtraBold) },
-                    text = { Text("OAFLIX $optionalUpdatePromptVersion is ready. Update now or choose NOT NOW. After three postponements, the next new release will be required.", color = Muted) },
+                    title = { Text("MANIFEST update available", fontWeight = FontWeight.ExtraBold) },
+                    text = { Text("MANIFEST $optionalUpdatePromptVersion is ready. Update now or choose NOT NOW. After three postponements, the next new release will be required.", color = Muted) },
                     confirmButton = {
                         TextButton(onClick = { showOptionalUpdatePrompt = false; if (signedIn) navigateTo("App Updates"); updater.downloadUpdate() }) {
                             Text("UPDATE NOW", color = Accent, fontWeight = FontWeight.Bold)
@@ -1701,8 +1701,8 @@ class MainActivity : ComponentActivity() {
             if (updateState == UpdateState.REQUIRED_AVAILABLE) {
                 AlertDialog(
                     onDismissRequest = { },
-                    title = { Text("OAFLIX update required", fontWeight = FontWeight.ExtraBold) },
-                    text = { Text(updateMessage + "\n\nThis release is required after repeated postponements or because it was marked mandatory. OAFLIX remains locked until the update is installed.", color = Muted) },
+                    title = { Text("MANIFEST update required", fontWeight = FontWeight.ExtraBold) },
+                    text = { Text(updateMessage + "\n\nThis release is required after repeated postponements or because it was marked mandatory. MANIFEST remains locked until the update is installed.", color = Muted) },
                     confirmButton = {
                         TextButton(onClick = { if (signedIn) navigateTo("App Updates"); updater.downloadUpdate() }) {
                             Text("DOWNLOAD REQUIRED UPDATE", color = Accent, fontWeight = FontWeight.Bold)
@@ -1723,11 +1723,11 @@ private fun AuthScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B090A), Ink)))) {
         Column(Modifier.fillMaxWidth().widthIn(max = 440.dp).align(Alignment.Center).padding(horizontal = 28.dp), verticalArrangement = Arrangement.Center) {
-            androidx.compose.foundation.Image(painterResource(R.drawable.oaflix_logo), "OAFLIX", Modifier.height(86.dp).width(220.dp))
+            androidx.compose.foundation.Image(painterResource(R.drawable.manifest_wordmark), "MANIFEST", Modifier.height(86.dp).width(220.dp))
             Text("YOUR NEXT OBSESSION STARTS HERE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
             Spacer(Modifier.height(34.dp))
             Text(if (creatingAccount) "Enter a new world." else "Welcome back.", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = White)
-            Text(if (creatingAccount) "Create your free OAFLIX account." else "Your next obsession is waiting.", color = Muted, modifier = Modifier.padding(top = 6.dp))
+            Text(if (creatingAccount) "Create your free MANIFEST account." else "Your next obsession is waiting.", color = Muted, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(24.dp))
             OutlinedTextField(email, onEmail, label = { Text("Email address") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
             Spacer(Modifier.height(12.dp))
@@ -1752,7 +1752,7 @@ private fun AuthScreen(
                 Text(if (busy) "PLEASE WAIT…" else if (creatingAccount) "CREATE FREE ACCOUNT" else "SIGN IN", fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             }
             if (!creatingAccount) TextButton(onClick = onForgotPassword, enabled = !busy, modifier = Modifier.align(Alignment.End)) { Text("Forgot password?", color = Muted) }
-            TextButton(onClick = onToggleMode, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(if (creatingAccount) "Already a member? Sign in" else "New to OAFLIX? Create account", color = White) }
+            TextButton(onClick = onToggleMode, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(if (creatingAccount) "Already a member? Sign in" else "New to MANIFEST? Create account", color = White) }
             Text("Free to watch. No subscriptions.", color = Muted, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
         }
     }
@@ -1770,7 +1770,7 @@ private fun AppHeader(title: String, onDownloads: () -> Unit, onNotifications: (
         } else {
             Image(
                 painter = painterResource(R.drawable.oaflix_logo),
-                contentDescription = "OAFLIX",
+                contentDescription = "MANIFEST",
                 modifier = Modifier.size(width = 48.dp, height = 44.dp).padding(end = 12.dp)
             )
         }
@@ -1844,7 +1844,7 @@ private fun Sidebar(selected: String, avatarUrl: String, onSelect: (String) -> U
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 14.dp)) {
             Text("O", color = Accent, fontSize = 36.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.width(9.dp))
-            Text("OAFLIX", fontSize = 23.sp, fontWeight = FontWeight.Black)
+            Text("MANIFEST", fontSize = 23.sp, fontWeight = FontWeight.Black)
         }
         Text("YOUR ENTERTAINMENT UNIVERSE", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp,
             modifier = Modifier.padding(bottom = 24.dp))
@@ -1982,7 +1982,7 @@ private fun HomeScreen(
                     )
                     Image(
                         painter = painterResource(R.drawable.oaflix_logo),
-                        contentDescription = "OAFLIX",
+                        contentDescription = "MANIFEST",
                         modifier = Modifier.align(Alignment.TopStart).padding(14.dp).size(30.dp).alpha(0.94f)
                     )
                     Box(Modifier.fillMaxSize().background(
@@ -1994,12 +1994,12 @@ private fun HomeScreen(
                         )
                     ))
                     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp)) {
-                        Text(if (hero.featured) "FEATURED ON OAFLIX" else "NOW ON OAFLIX", color = White, fontSize = 9.sp,
+                        Text(if (hero.featured) "FEATURED ON MANIFEST" else "NOW ON MANIFEST", color = White, fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp)
                         Text(hero.title.uppercase(), color = White, fontSize = 29.sp, lineHeight = 32.sp,
                             fontWeight = FontWeight.Black, maxLines = 2,
                             modifier = Modifier.padding(top = 5.dp))
-                        Text(hero.synopsis?.takeIf { it.isNotBlank() } ?: "Discover ${hero.title} on OAFLIX.",
+                        Text(hero.synopsis?.takeIf { it.isNotBlank() } ?: "Discover ${hero.title} on MANIFEST.",
                             color = Color(0xFFE5E5E5), fontSize = 12.sp, lineHeight = 17.sp,
                             maxLines = 2, modifier = Modifier.padding(top = 6.dp))
                         val details = listOfNotNull(
@@ -2066,7 +2066,7 @@ private fun HomeScreen(
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp)
                     .clip(RoundedCornerShape(16.dp)).background(Panel).padding(22.dp)) {
-                    Text("OAFLIX", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                    Text("MANIFEST", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
                     Text(if (error.isNotBlank()) "We couldn't load your library." else "A new world awaits.",
                         color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 9.dp))
@@ -2117,7 +2117,7 @@ private fun HomeScreen(
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 19.dp, end = 19.dp, top = 22.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("OAFLIX SHORTS", color = White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    Text("MANIFEST SHORTS", color = White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                     TextButton(onClick = onShorts) { Text("VIEW ALL", color = Accent, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
                 }
             }
@@ -2125,7 +2125,7 @@ private fun HomeScreen(
         }
         val animationTitles = movies.filter { it.contentType == "animation" && it.isAvailable }
         if (animationTitles.isNotEmpty()) {
-            item { HomeSectionHeading("OAFLIX Animation") }
+            item { HomeSectionHeading("MANIFEST Animation") }
             item { MovieRail(animationTitles, onMovie) }
         }
         val sermonTitles = movies.filter { it.contentType == "sermon" && it.isAvailable }
@@ -2140,13 +2140,13 @@ private fun HomeScreen(
         }
         val topTen = (featuredTitles + homepageTitles.filter { it.id !in featuredIds }).distinctBy { it.id }.take(10)
         if (topTen.isNotEmpty()) {
-            item { HomeSectionHeading("Top 10 on OAFLIX") }
+            item { HomeSectionHeading("Top 10 on MANIFEST") }
             item { TopTenRail(topTen, onMovie) }
         }
         val recentlyAdded = homepageTitles.filter { it.id !in featuredIds }.take(12)
         if (recentlyAdded.isNotEmpty()) {
             item { HomeSectionHeading("Recently Added") }
-            item { MovieRail(recentlyAdded, onMovie, badgeLabel = "NEW ON OAFLIX") }
+            item { MovieRail(recentlyAdded, onMovie, badgeLabel = "NEW ON MANIFEST") }
         }
         val tasteSeeds = (likedMovies + continueWatching).distinctBy { it.id }
         val tasteIds = tasteSeeds.map { it.id }.toSet()
@@ -2219,7 +2219,7 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
     if (clips.isEmpty()) {
         Box(Modifier.fillMaxSize().background(Color.Black).padding(28.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("OAFLIX SHORTS", color = White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                Text("MANIFEST SHORTS", color = White, fontSize = 24.sp, fontWeight = FontWeight.Black)
                 Spacer(Modifier.height(10.dp))
                 Text(if (busy) "Loading short clips…" else "Short clips approved for release will appear here.", color = Muted, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
@@ -2400,7 +2400,7 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
             ) {
                 Image(
                     painter = painterResource(R.drawable.oaflix_logo),
-                    contentDescription = "OAFLIX",
+                    contentDescription = "MANIFEST",
                     modifier = Modifier.size(25.dp).alpha(0.96f)
                 )
                 Text("SHORTS", color = White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
@@ -2424,7 +2424,7 @@ private fun ShortsScreen(clips: List<Movie>, busy: Boolean, api: OaflixApi, onPl
                     Text(it, color = Color(0xFFE7E7E7), fontSize = 12.sp, lineHeight = 17.sp,
                         maxLines = 3, modifier = Modifier.padding(top = 6.dp))
                 }
-                Text("OAFLIX  •  SHORTS", color = Color(0xFFD4D4D4), fontSize = 9.sp,
+                Text("MANIFEST  •  SHORTS", color = Color(0xFFD4D4D4), fontSize = 9.sp,
                     fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 9.dp))
             }
 
@@ -2576,10 +2576,10 @@ private fun ShortEngagementControls(
                     val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                         type = "video/mp4"
                         putExtra(android.content.Intent.EXTRA_STREAM, contentUri)
-                        clipData = android.content.ClipData.newUri(context.contentResolver, "OAFLIX Short", contentUri)
+                        clipData = android.content.ClipData.newUri(context.contentResolver, "MANIFEST Short", contentUri)
                         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    context.startActivity(android.content.Intent.createChooser(sendIntent, "Share OAFLIX Short"))
+                    context.startActivity(android.content.Intent.createChooser(sendIntent, "Share MANIFEST Short"))
                 } catch (error: Exception) {
                     message = error.message ?: "Could not prepare this Short for sharing."
                     android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
@@ -2606,7 +2606,7 @@ private fun ShortEngagementControls(
                         items(comments, key = { it["id"].orEmpty() }) { item ->
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(item["author_name"].orEmpty().ifBlank { "OAFLIX Viewer" }, color = White, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    Text(item["author_name"].orEmpty().ifBlank { "Manifest Cinema" }, color = White, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
                                     if (item["user_id"] == currentUserId) Text("Delete", color = Accent, fontSize = 11.sp, modifier = Modifier.clickable {
                                         val id = item["id"].orEmpty()
                                         scope.launch {
@@ -2725,10 +2725,10 @@ private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit, badgeLabel:
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(alpha = 0.85f)))))
                     Image(
                         painter = painterResource(R.drawable.oaflix_logo),
-                        contentDescription = "OAFLIX",
+                        contentDescription = "MANIFEST",
                         modifier = Modifier.align(Alignment.TopStart).padding(7.dp).size(21.dp).alpha(0.94f)
                     )
-                    val cardBadge = when { badgeLabel != null -> badgeLabel; movie.featured -> "OAFLIX PICK"; else -> null }
+                    val cardBadge = when { badgeLabel != null -> badgeLabel; movie.featured -> "MANIFEST PICK"; else -> null }
                     if (cardBadge != null) Text(cardBadge, color = White, fontSize = 8.sp,
                         fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp,
                         modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
@@ -2737,7 +2737,7 @@ private fun MovieRail(movies: List<Movie>, onMovie: (Movie) -> Unit, badgeLabel:
                 }
                 Text(movie.title, color = White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
                     maxLines = 1, modifier = Modifier.padding(top = 8.dp))
-                Text(movie.genres.take(2).joinToString("  •  ").ifBlank { "Discover on OAFLIX" },
+                Text(movie.genres.take(2).joinToString("  •  ").ifBlank { "Discover on MANIFEST" },
                     color = Muted, fontSize = 9.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
                 if (movie.contentWarnings.isNotEmpty()) Text(
                     "CONTENT INFO  •  ${movie.contentWarnings.take(2).joinToString(" • ")}",
@@ -2764,7 +2764,7 @@ private fun MovieRow(movie: Movie, onMovie: (Movie) -> Unit, modifier:Modifier=M
                 movie.genres.firstOrNull()).joinToString("  •  ")
             if (meta.isNotBlank()) Text(meta, color = Cyan, fontSize = 9.sp,
                 modifier = Modifier.padding(top = 5.dp))
-            Text(movie.synopsis ?: "Discover this title on OAFLIX.", color = Muted,
+            Text(movie.synopsis ?: "Discover this title on MANIFEST.", color = Muted,
                 maxLines = 2, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
             Text("EXPLORE TITLE  →", color = Accent, fontSize = 9.sp,
                 fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 9.dp))
@@ -2787,7 +2787,7 @@ private fun LoginRevealScreen() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            "OAFLIX".forEachIndexed { index, letter ->
+            "MANIFEST".forEachIndexed { index, letter ->
                 val alpha by androidx.compose.animation.core.animateFloatAsState(
                     targetValue = if (letters[index]) 1f else 0f,
                     label = "oaflix-letter-$index"
@@ -3457,7 +3457,7 @@ private fun FullscreenPlayerScreen(
         if (player != null) {
             Image(
                 painter = painterResource(R.drawable.oaflix_logo),
-                contentDescription = "OAFLIX watermark",
+                contentDescription = "MANIFEST watermark",
                 modifier = Modifier.align(Alignment.TopStart)
                     .padding(top = 20.dp, start = 22.dp)
                     .size(34.dp)
@@ -3696,7 +3696,7 @@ private fun DownloadsScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(entry.movie.title, fontWeight = FontWeight.Bold, maxLines = 2)
-                        Text(if (entry.status == "Ready") "READY • SAVED IN OAFLIX" else "${entry.status} • ${entry.progress}%", color = Cyan, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                        Text(if (entry.status == "Ready") "READY • SAVED IN MANIFEST" else "${entry.status} • ${entry.progress}%", color = Cyan, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
                         if (entry.status != "Ready") {
                             if (entry.progress > 0) LinearProgressIndicator(progress = { entry.progress / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
                             else LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
@@ -3727,7 +3727,7 @@ private fun ProfileScreen(email: String, displayName: String, avatarUrl: String,
                     if (avatarUrl.isNotBlank()) AsyncImage(model = avatarUrl, contentDescription = "Profile photo", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                     else Text("☺", color = White, fontSize = 66.sp, fontWeight = FontWeight.Light)
                 }
-                Text(displayName.ifBlank { "OAFLIX Viewer" }, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                Text(displayName.ifBlank { "Manifest Cinema" }, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 12.dp))
                 Text(email, color = Color(0xFFBDBDBD), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 TextButton(onClick = onEdit, modifier = Modifier.padding(top = 3.dp)) { Text("EDIT PROFILE", color = Accent) }
@@ -3751,11 +3751,11 @@ private fun ProfileScreen(email: String, displayName: String, avatarUrl: String,
         }
         item { Spacer(Modifier.height(5.dp)) }
         item { ProfileAction("App Settings", "Playback, downloads and notifications", "⚙", onSettings) }
-        item { ProfileAction("Account & Security", "Manage your OAFLIX account", "◉", onAccount) }
+        item { ProfileAction("Account & Security", "Manage your MANIFEST account", "◉", onAccount) }
         item { ProfileAction("Watch History", "Find titles you've recently opened", "◷", onHistory) }
         item { ProfileAction("Help & Support", "Email, WhatsApp and X support", "?", onHelp) }
         item {
-            ProfileAction("Privacy Policy", "How OAFLIX handles your data", "◉") {
+            ProfileAction("Privacy Policy", "How MANIFEST handles your data", "◉") {
                 val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://oaflix.pages.dev/privacy.html"))
                 try {
                     context.startActivity(intent)
@@ -3765,11 +3765,11 @@ private fun ProfileScreen(email: String, displayName: String, avatarUrl: String,
             }
         }
         item { ProfileAction("Send Feedback", "Share suggestions or report a problem", "✉", onFeedback) }
-        item { ProfileAction("Become a Creator", "Apply to publish your films on OAFLIX", "✦", onCreatorApplication) }
-        item { ProfileAction("App Updates", "Check for the latest OAFLIX version", "↑", onAppUpdates) }
+        item { ProfileAction("Become a Creator", "Apply to publish your films on MANIFEST", "✦", onCreatorApplication) }
+        item { ProfileAction("App Updates", "Check for the latest MANIFEST version", "↑", onAppUpdates) }
         item { ProfileAction("Sign Out", "Sign out of this device", "↗", onSignOut) }
         item {
-            Text("OAFLIX  •  VERSION ${BuildConfig.VERSION_NAME}\nDeveloped by DEVLYON",
+            Text("MANIFEST  •  VERSION ${BuildConfig.VERSION_NAME}\nDeveloped by DEVLYON",
                 color = Muted, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 13.dp))
         }
@@ -3799,7 +3799,7 @@ private fun EditProfileScreen(
             enabled = !busy,
             modifier = Modifier.fillMaxWidth()
         ) { Text(if (busy) "UPLOADING PHOTO…" else "CHOOSE PROFILE PHOTO") }
-        Text("Choose a photo from your device. OAFLIX will resize it and save it to your account.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+        Text("Choose a photo from your device. MANIFEST will resize it and save it to your account.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
         if (message.isNotBlank()) {
             Text(
                 message,
@@ -3881,7 +3881,7 @@ private fun WatchHistoryScreen(
     }
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
         title = { Text("Clear watch history?") },
-        text = { Text("This removes your viewing history and saved progress from your OAFLIX account. This cannot be undone.") },
+        text = { Text("This removes your viewing history and saved progress from your MANIFEST account. This cannot be undone.") },
         confirmButton = { TextButton(onClick = { confirmClear = false; onClear() }) { Text("CLEAR HISTORY", color = Accent) } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("CANCEL") } })
 }
@@ -3902,7 +3902,7 @@ private fun AppSettingsScreen(onNotifications: () -> Unit) {
         Text("Your viewing and download preferences", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
         Text("PLAYBACK", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         SettingChoice("Video quality", videoQuality, listOf("Auto", "Data Saver", "Standard", "High")) { videoQuality = it; prefs.edit().putString("video_quality", it).apply() }
-        Text("Autoplay is available when episodic titles are supported in the OAFLIX catalogue.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+        Text("Autoplay is available when episodic titles are supported in the MANIFEST catalogue.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
         Text("DOWNLOADS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 22.dp))
         SettingChoice("Save downloads to", storageLocation, storageOptions) { storageLocation = it; prefs.edit().putString("download_storage", it).apply() }
         Text(if (hasSdCard) "Choose phone memory or your removable SD card. Existing downloads stay where they are." else "No removable SD card is currently available. Downloads will use phone storage.", color = Muted, fontSize = 11.sp)
@@ -3923,7 +3923,7 @@ private fun NotificationInboxScreen(notifications: List<ViewerNotification>, cat
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Filled.Notifications, contentDescription = null, tint = Accent, modifier = Modifier.size(58.dp))
                 Text("You're all caught up", color = White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 18.dp))
-                Text("New OAFLIX announcements and account notifications will appear here when they're available.", color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("New MANIFEST announcements and account notifications will appear here when they're available.", color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp))
             }
         } else {
             LazyColumn(contentPadding = PaddingValues(top = 18.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -3950,7 +3950,7 @@ private fun NotificationInboxScreen(notifications: List<ViewerNotification>, cat
                                     contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize())
                             } else {
                                 Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF252525), Color(0xFF101010)))), contentAlignment = Alignment.Center) {
-                                    Text("OAFLIX", color = Accent, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
+                                    Text("MANIFEST", color = Accent, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
                                 }
                             }
                         }
@@ -3999,7 +3999,7 @@ private fun NotificationSettingsScreen(onPreferenceChanged: (String, Boolean) ->
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> allowed = granted && NotificationManagerCompat.from(context).areNotificationsEnabled() }
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("Notifications", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-        Text("Choose what OAFLIX is allowed to notify you about.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
+        Text("Choose what MANIFEST is allowed to notify you about.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
         SettingToggle("New releases", "Updates when new titles are announced.", releases) { releases = it; prefs.edit().putBoolean("notify_releases", it).apply(); onPreferenceChanged("new_releases", it) }
         SettingToggle("Account & app updates", "Important account and app information.", account) { account = it; prefs.edit().putBoolean("notify_account", it).apply(); onPreferenceChanged("account", it) }
         SettingToggle("Download alerts", "When an offline download finishes or fails.", downloadAlerts) { downloadAlerts = it; prefs.edit().putBoolean("notify_downloads", it).apply(); onPreferenceChanged("downloads", it) }
@@ -4010,8 +4010,8 @@ private fun NotificationSettingsScreen(onPreferenceChanged: (String, Boolean) ->
         }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
             Text(if (allowed) "MANAGE ANDROID NOTIFICATIONS" else "ALLOW NOTIFICATIONS")
         }
-        Text("Notification sound is controlled by Android's OAFLIX notification channel. Use Android settings above to enable, mute or change the sound. Sound has no separate runtime permission.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
-        Text("Your preferences are synced to your OAFLIX account and apply to push alerts on all your registered Viewer devices.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 14.dp))
+        Text("Notification sound is controlled by Android's MANIFEST notification channel. Use Android settings above to enable, mute or change the sound. Sound has no separate runtime permission.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
+        Text("Your preferences are synced to your MANIFEST account and apply to push alerts on all your registered Viewer devices.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 14.dp))
     }
 }
 
@@ -4091,7 +4091,7 @@ private fun CreatorApplicationScreen(
     Column(Modifier.fillMaxSize().background(Ink).padding(18.dp).verticalScroll(rememberScrollState())) {
         TextButton(onClick = onBack) { Text("‹  BACK TO PROFILE", color = Accent) }
         Text("Your story belongs here.", color = White, fontSize = 27.sp, fontWeight = FontWeight.Black)
-        Text("Interested in publishing films or series on OAFLIX? Send us your details and our team will review your request.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp, bottom = 15.dp))
+        Text("Interested in publishing films or series on MANIFEST? Send us your details and our team will review your request.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp, bottom = 15.dp))
         OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Text("ADD AT LEAST ONE WAY TO CONTACT YOU", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 17.dp, bottom = 7.dp))
         OutlinedTextField(value = whatsapp, onValueChange = { whatsapp = it }, label = { Text("WhatsApp number (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -4130,7 +4130,7 @@ private fun HelpSupportScreen(onOpenFeature: (String) -> Unit) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
                 .background(Brush.linearGradient(listOf(Color(0xFF351014), Color(0xFF191919), Panel)))
                 .padding(20.dp)) {
-                Text("OAFLIX CARE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                Text("MANIFEST CARE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
                 Text("We're here for you.", color = White, fontSize = 27.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 9.dp))
                 Text("Need a hand with your account, playback or downloads? Reach our support team using any channel below.",
                     color = Muted, fontSize = 12.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp))
@@ -4158,8 +4158,8 @@ private fun HelpSupportScreen(onOpenFeature: (String) -> Unit) {
             }
         }
         item {
-            SupportAction("𝕏", "Follow OAFLIX", "@watchOAFLIX", "OPEN X") {
-                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://x.com/watchOAFLIX")))
+            SupportAction("𝕏", "Follow MANIFEST", "@watchMANIFEST", "OPEN X") {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://x.com/watchMANIFEST")))
             }
         }
         item { Text("QUICK HELP", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp)) }
@@ -4174,7 +4174,7 @@ private fun HelpSupportScreen(onOpenFeature: (String) -> Unit) {
                 Text(entry.second, color = Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
             }
         }
-        item { Text("OAFLIX SUPPORT  •  DEVELOPED BY DEVLYON", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) }
+        item { Text("MANIFEST SUPPORT  •  DEVELOPED BY DEVLYON", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) }
     }
 }
 
@@ -4259,7 +4259,7 @@ private fun AccountScreen(
                 Text(email.ifBlank { "Account email unavailable" }, color = White, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp))
                 Text("MEMBER SINCE", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 17.dp))
                 Text(createdLabel, color = White, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
-                Text("OAFLIX ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
+                Text("MANIFEST ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
             }
             Text("SIGN-IN DETAILS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, modifier = Modifier.padding(top = 25.dp, bottom = 5.dp))
             Text("CHANGE EMAIL", color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
@@ -4306,7 +4306,7 @@ private fun AccountScreen(
 private fun UpdatesScreen(message: String, state: UpdateState, progress: UpdateDownloadProgress?, onCheck: () -> Unit) {
     val busy = state == UpdateState.CHECKING || state == UpdateState.DOWNLOADING || state == UpdateState.INSTALLING
     val buttonLabel = when (state) {
-        UpdateState.CHECKING -> "CHECKING OAFLIX…"
+        UpdateState.CHECKING -> "CHECKING MANIFEST…"
         UpdateState.AVAILABLE -> "UPDATE"
         UpdateState.REQUIRED_AVAILABLE -> "DOWNLOAD REQUIRED UPDATE"
         UpdateState.DOWNLOADING -> progress?.percent?.let { "DOWNLOADING $it%" } ?: "DOWNLOADING…"
@@ -4316,9 +4316,9 @@ private fun UpdatesScreen(message: String, state: UpdateState, progress: UpdateD
     }
     Column(Modifier.fillMaxSize().padding(22.dp)) {
         Text("App Updates", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-        Text("Stay up to date with the latest OAFLIX experience.", color = Muted, modifier = Modifier.padding(top = 5.dp, bottom = 24.dp))
+        Text("Stay up to date with the latest MANIFEST experience.", color = Muted, modifier = Modifier.padding(top = 5.dp, bottom = 24.dp))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Panel).padding(20.dp)) {
-            Text("OAFLIX", fontSize = 25.sp, fontWeight = FontWeight.Black)
+            Text("MANIFEST", fontSize = 25.sp, fontWeight = FontWeight.Black)
             Text("INSTALLED VERSION  ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 5.dp))
             Spacer(Modifier.height(20.dp))
             Text("One tap. That's all.", fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -4340,7 +4340,7 @@ private fun UpdatesScreen(message: String, state: UpdateState, progress: UpdateD
             }
             Text(message, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 14.dp))
         }
-        Text("Updates are downloaded from the official OAFLIX Android release channel and must pass Android signature verification before installation.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 18.dp))
+        Text("Updates are downloaded from the official MANIFEST Android release channel and must pass Android signature verification before installation.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 18.dp))
     }
 }
 
