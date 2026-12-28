@@ -7,6 +7,7 @@ on:
       - "android/**"
       - ".github/workflows/android-release.yml"
       - "scripts/generate_launcher_icons.py"
+      - "scripts/apply_manifest_icon.py"
       - "scripts/verify_studio_launcher.sh"
   workflow_dispatch:
     inputs:
@@ -118,6 +119,7 @@ jobs:
         run: |
           python3 -m pip install --quiet pillow cairosvg
           python3 scripts/generate_launcher_icons.py
+          python3 scripts/apply_manifest_icon.py android
 
       - name: Verify exact Studio launcher resources
         run: bash scripts/verify_studio_launcher.sh
