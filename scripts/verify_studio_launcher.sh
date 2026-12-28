@@ -14,7 +14,8 @@ assert app.attrib[ns + "label"] == "@string/app_name"
 for attr in ("icon", "roundIcon"):
     assert app.attrib[ns + attr] == "@mipmap/ic_launcher", attr
 adaptive = ET.parse("android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml").getroot()
-assert adaptive.attrib[ns + "drawable"] == "@color/oaflix_icon_background"
+background = adaptive.find("background")
+assert background is not None and background.attrib[ns + "drawable"] == "@color/oaflix_icon_background"
 foreground = adaptive.find("foreground")
 assert foreground is not None and foreground.attrib[ns + "drawable"] == "@drawable/manifest_launcher_foreground"
 legacy = ET.parse("android/app/src/main/res/mipmap-anydpi/ic_launcher.xml").getroot()
